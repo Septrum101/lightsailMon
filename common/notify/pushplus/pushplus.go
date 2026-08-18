@@ -2,14 +2,29 @@ package pushplus
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/go-resty/resty/v2"
 )
 
-func (p *PushPlus) Webhook(title string, content string) error {
+const notifyTimeout = 10 * time.Second
+
+var cli = resty.New().SetTimeout(notifyTimeout).SetRetryCount(3)
+
+type PushPlus struct {
+	Token string
+}
+
+type pushPlusResp struct {
+	Code int    `json:"code"`
+	Msg  string `json:"msg"`
+	Data string `json:"data"`
+}
+
+func (p *PushPlus) Send(title string, content string) error {
 	api := "https://www.pushplus.plus/send/"
 	rtn := &pushPlusResp{}
-	resp, err := resty.New().SetRetryCount(3).R().SetResult(rtn).SetBody(map[string]string{
+	resp, err := cli.R().SetResult(rtn).SetBody(map[string]string{
 		"token":   p.Token,
 		"title":   title,
 		"content": content,

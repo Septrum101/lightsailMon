@@ -30,18 +30,18 @@ func New(c map[string]string) (*Google, error) {
 	return g, nil
 }
 
-func (g *Google) AddUpdateDomainRecords(network string, ipAddr string, domain string) error {
+func (g *Google) AddUpdateDomainRecords(network string, domain string, ipAddr string) error {
 	switch network {
 	case "tcp4":
-		return g.addUpdateDomainRecords("A", ipAddr, domain)
+		return g.addUpdateDomainRecords("A", domain, ipAddr)
 	case "tcp6":
-		return g.addUpdateDomainRecords("AAAA", ipAddr, domain)
+		return g.addUpdateDomainRecords("AAAA", domain, ipAddr)
 	default:
 		return errors.New("not support network")
 	}
 }
 
-func (g *Google) addUpdateDomainRecords(recordType string, ipAddr string, domain string) error {
+func (g *Google) addUpdateDomainRecords(recordType string, domain string, ipAddr string) error {
 	if ipAddr == "" {
 		return errors.New("IP address is nil")
 	}
@@ -70,11 +70,10 @@ func (g *Google) addUpdateDomainRecords(recordType string, ipAddr string, domain
 }
 
 func (g *Google) doRequest(ipAddr string, domain string) error {
-	resp, err := g.client.R().SetQueryParam("myip", ipAddr).
-		SetQueryParams(map[string]string{
-			"myip":     ipAddr,
-			"hostname": domain,
-		}).Get("/nic/update")
+	resp, err := g.client.R().SetQueryParams(map[string]string{
+		"myip":     ipAddr,
+		"hostname": domain,
+	}).Get("/nic/update")
 	if err != nil {
 		return err
 	}
@@ -87,20 +86,20 @@ func (g *Google) doRequest(ipAddr string, domain string) error {
 	return nil
 }
 
+// GetDomainRecords returns the last known address for the record type. Until
+// the first successful update there is no cached value, so an empty map is
+// returned rather than an error to let the caller perform an initial sync.
 func (g *Google) GetDomainRecords(recordType string, domain string) (map[string]bool, error) {
-	domains := make(map[string]bool)
 	switch recordType {
 	case "A":
 		if g.lastIpv4 != "" {
-			domains[g.lastIpv4] = true
-			return domains, nil
+			return map[string]bool{g.lastIpv4: true}, nil
 		}
 	case "AAAA":
 		if g.lastIpv6 != "" {
-			domains[g.lastIpv6] = true
-			return domains, nil
+			return map[string]bool{g.lastIpv6: true}, nil
 		}
 	}
 
-	return nil, errors.New("no record cache")
+	return map[string]bool{}, nil
 }

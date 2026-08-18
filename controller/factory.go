@@ -48,9 +48,12 @@ func (s *Service) buildNodes(isNotify bool, isDDNS bool) []*node.Node {
 
 	var nodes []*node.Node
 	for i := range s.conf.Nodes {
-		newNodes := node.New(s.conf.Nodes[i])
+		cn := s.conf.Nodes[i]
+		svc := s.clientFor(cn.Region, cn.AccessKeyID, cn.SecretAccessKey)
+		newNodes := node.New(s.ctx, cn, svc)
 		for ii := range newNodes {
 			newNode := newNodes[ii]
+
 			// set ddns client
 			if isDDNS {
 				newNode.DdnsClient = ddnsCli

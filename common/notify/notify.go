@@ -1,5 +1,6 @@
 package notify
 
+// Notify sends a push notification message.
 type Notify interface {
-	Webhook(title string, content string) error
+	Send(title string, content string) error
 }

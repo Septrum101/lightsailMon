@@ -8,24 +8,35 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-func (t *Telegram) Webhook(title string, content string) error {
+const notifyTimeout = 10 * time.Second
+
+var cli = resty.New().SetTimeout(notifyTimeout).SetRetryCount(3)
+
+type Telegram struct {
+	ApiHost string
+	ChatID  string
+	Token   string
+}
+
+func (t *Telegram) Send(title string, content string) error {
 	api := fmt.Sprintf("https://%s/bot%s/sendMessage", t.ApiHost, t.Token)
 
+	var lastErr error
 	for i := 0; i < 3; i++ {
-		_, err := resty.New().SetRetryCount(3).R().SetBody(map[string]any{
+		_, lastErr = cli.R().SetBody(map[string]any{
 			"chat_id": t.ChatID,
 			"text": fmt.Sprintf("#LightsailMon\nNode: %s\n%s",
 				title,
 				content,
 			),
 		}).Post(api)
-		if err == nil {
-			break
+		if lastErr == nil {
+			return nil
 		}
 
-		log.Debugf("[telegram] %v, attempt retry..(%d/3)", err, i+1)
+		log.Debugf("[telegram] %v, attempt retry..(%d/3)", lastErr, i+1)
 		time.Sleep(time.Second * 5)
 	}
 
-	return nil
+	return lastErr
 }

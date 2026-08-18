@@ -3,6 +3,23 @@ An AWS Lightsail monitor service that can auto change blocked IP.
 ## Feature
 - Support message push when IP is changed via `PushPlus` or `Telegram Bot`.
 - Support auto sync IP with `Cloudflare` and `Google Domain`
+
+## Project layout
+```
+cmd/            # entry point (flags, config load, start, signals)
+config/         # config loading (viper) & schema
+controller/     # orchestration: life-cycle, monitoring, renewal, hot reload
+  service.go    # Service struct + New/Start/Close/Run/acquire
+  monitor.go    # IPv4/IPv6 connectivity probes + blocked-node detection
+  renew.go      # IP rotation + static-IP lifecycle + shared AWS client cache
+  factory.go    # node / notifier / DDNS assembly
+  reload.go     # config hot reload (Watch)
+app/node/       # monitored node domain: probing, IP renewal, DNS sync, notify
+common/         # pluggable third-party providers
+  ddns/         # Cloudflare / Google DynDNS clients
+  notify/       # Telegram / PushPlus senders
+release/        # config templates (real config stays local, git-ignored)
+```
 ## How to use
 refer:  [config.example.yml](release/config.example.yml)
 ```yml

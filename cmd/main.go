@@ -5,9 +5,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
-	"github.com/fsnotify/fsnotify"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/Septrum101/lightsailMon/config"
@@ -34,25 +32,8 @@ func main() {
 	s := controller.New(c)
 	s.Start()
 
-	// hot reload configure
-	lastTime := time.Now()
-	getConfig.OnConfigChange(func(e fsnotify.Event) {
-		if time.Now().After(lastTime.Add(time.Second * 3)) {
-			log.Println("Config file changed:", e.Name)
-			if err := getConfig.Unmarshal(c); err != nil {
-				log.Panic(err)
-			}
-			// release server resource
-			s.Close()
-			s = nil
-
-			// create server
-			s = controller.New(c)
-			s.Start()
-		}
-		lastTime = time.Now()
-	})
-	getConfig.WatchConfig()
+	// hot reload configure on config file change
+	controller.Watch(s, c)
 
 	// Running backend
 	osSignals := make(chan os.Signal, 1)

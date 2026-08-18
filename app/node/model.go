@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/lightsail"
@@ -8,6 +9,16 @@ import (
 
 	"github.com/Septrum101/lightsailMon/common/ddns"
 	"github.com/Septrum101/lightsailMon/common/notify"
+)
+
+// ManagedStaticIpName is the Lightsail static IP this tool creates and manages.
+const ManagedStaticIpName = "LightsailMon"
+
+const (
+	awsCallTimeout = 10 * time.Second
+
+	// failureNotifyCooldown limits repeated failure notifications per node.
+	failureNotifyCooldown = time.Hour
 )
 
 type Node struct {
@@ -18,8 +29,37 @@ type Node struct {
 	Notifier   notify.Notify
 	Logger     *logrus.Entry
 
-	name   string
-	ip     string
-	port   int
-	domain string
+	name           string
+	region         string
+	ip             string
+	lastIP         string
+	lastFailNotify time.Time
+	port           int
+	domain         string
+	ctx            context.Context
+}
+
+// Region returns the AWS region this node belongs to.
+func (n *Node) Region() string {
+	return n.region
+}
+
+// timeoutCtx returns a short-timeout context derived from the node's parent.
+func (n *Node) timeoutCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(n.ctx, awsCallTimeout)
+}
+
+// waitFor sleeps for d unless ctx is cancelled; returns false when cancelled.
+func waitFor(ctx context.Context, d time.Duration) bool {
+	if ctx == nil {
+		time.Sleep(d)
+		return true
+	}
+
+	select {
+	case <-time.After(d):
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
