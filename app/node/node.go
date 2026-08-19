@@ -31,11 +31,7 @@ func New(ctx context.Context, configNode *cfg.Node, svc *lightsail.Client) []*No
 		}
 
 		// resolve current instance IP
-		ipType := "ipv4"
-		if network == "tcp6" {
-			ipType = "ipv6"
-		}
-		if err := n.resolveIP(ipType); err != nil {
+		if err := n.resolveIP(ipTypeOf(network)); err != nil {
 			n.Logger.Errorf("failed to resolve instance IP: %v", err)
 		}
 

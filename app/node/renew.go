@@ -40,6 +40,24 @@ func (n *Node) setIp(ipType string) error {
 	return n.resolveIP(ipType)
 }
 
+// ipTypeOf maps a network to the address type used with Lightsail.
+func ipTypeOf(network string) string {
+	if network == "tcp6" {
+		return "ipv6"
+	}
+	return "ipv4"
+}
+
+// RefreshIP resolves the instance IP when the node has none yet (e.g. the
+// boot-time GetInstance failed). It is a no-op once an IP is known and is
+// meant to be called once per monitoring cycle.
+func (n *Node) RefreshIP() error {
+	if n.ip != "" {
+		return nil
+	}
+	return n.resolveIP(ipTypeOf(n.Network))
+}
+
 // attachIP attaches the managed static IP to the instance.
 func (n *Node) attachIP() {
 	n.Logger.Debug("Attach static IP")

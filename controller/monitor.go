@@ -62,6 +62,12 @@ func (s *Service) getBlockNodes() []*node.Node {
 				return
 			}
 
+			// self-heal: a node whose boot-time IP resolution failed is retried
+			// each cycle so it can be probed and synced without a restart.
+			if err := n.RefreshIP(); err != nil {
+				n.Logger.Errorf("retry resolve instance IP: %v", err)
+			}
+
 			// sync DNS record if a drift is found; counted before launch so the
 			// cycle never leaves an untracked goroutine behind.
 			s.wg.Add(1)
