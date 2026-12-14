@@ -10,27 +10,59 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lightsail/types"
 )
 
-// resolveIP re-reads the instance and updates n.ip.
-func (n *Node) resolveIP(ipType string) error {
+// getInstance fetches the Lightsail instance with the node's timeout context.
+func (n *Node) getInstance() (*lightsail.GetInstanceOutput, error) {
 	ctx, cancel := n.timeoutCtx()
 	defer cancel()
+	return n.Svc.GetInstance(ctx, &lightsail.GetInstanceInput{InstanceName: aws.String(n.name)})
+}
 
-	inst, err := n.Svc.GetInstance(ctx, &lightsail.GetInstanceInput{InstanceName: aws.String(n.name)})
+// resolveIP re-reads the instance and updates n.ip.
+func (n *Node) resolveIP(ipType string) error {
+	switch ipType {
+	case "ipv4":
+		inst, err := n.getInstance()
+		if err != nil {
+			return fmt.Errorf("get instance: %w", err)
+		}
+		n.ip = aws.ToString(inst.Instance.PublicIpAddress)
+		return nil
+	case "ipv6":
+		return n.resolveIPv6()
+	default:
+		return fmt.Errorf("unsupported ip type: %s", ipType)
+	}
+}
+
+// resolveIPv6 makes sure the instance is dual-stack and updates n.ip with its
+// IPv6 address. A single-IPv4 instance is switched to dual-stack first so an
+// IPv6 can be provisioned.
+func (n *Node) resolveIPv6() error {
+	inst, err := n.getInstance()
 	if err != nil {
 		return fmt.Errorf("get instance: %w", err)
 	}
 
-	switch ipType {
-	case "ipv4":
-		n.ip = aws.ToString(inst.Instance.PublicIpAddress)
-	case "ipv6":
-		if len(inst.Instance.Ipv6Addresses) == 0 {
-			return errors.New("instance has no ipv6 address assigned yet")
+	if inst.Instance.IpAddressType != types.IpAddressTypeDualstack {
+		if err := n.enableDualStack(); err != nil {
+			return fmt.Errorf("enable dual-stack: %w", err)
 		}
-		n.ip = aws.ToString(&inst.Instance.Ipv6Addresses[0])
-	default:
-		return fmt.Errorf("unsupported ip type: %s", ipType)
+		if !waitFor(n.ctx, time.Second*3) {
+			return n.ctx.Err()
+		}
+		inst, err = n.getInstance()
+		if err != nil {
+			return fmt.Errorf("get instance: %w", err)
+		}
+		if inst.Instance.IpAddressType != types.IpAddressTypeDualstack {
+			return errors.New("instance is still single-IPv4 after enabling dual-stack")
+		}
 	}
+
+	if len(inst.Instance.Ipv6Addresses) == 0 {
+		return errors.New("instance has no ipv6 address assigned yet")
+	}
+	n.ip = aws.ToString(&inst.Instance.Ipv6Addresses[0])
 	return nil
 }
 
@@ -84,31 +116,29 @@ func (n *Node) detachIP() {
 }
 
 // disableDualStack switches the instance to IPv4-only.
-func (n *Node) disableDualStack() {
+func (n *Node) disableDualStack() error {
 	n.Logger.Debug("Disable dual-stack network")
 	ctx, cancel := n.timeoutCtx()
 	defer cancel()
-	if _, err := n.Svc.SetIpAddressType(ctx, &lightsail.SetIpAddressTypeInput{
+	_, err := n.Svc.SetIpAddressType(ctx, &lightsail.SetIpAddressTypeInput{
 		IpAddressType: types.IpAddressTypeIpv4,
 		ResourceName:  aws.String(n.name),
 		ResourceType:  types.ResourceTypeInstance,
-	}); err != nil {
-		n.Logger.Error(err)
-	}
+	})
+	return err
 }
 
-// enableDualStack switches the instance back to dual-stack, triggering a new IPv6.
-func (n *Node) enableDualStack() {
+// enableDualStack switches the instance to dual-stack, provisioning an IPv6.
+func (n *Node) enableDualStack() error {
 	n.Logger.Debug("Enable dual-stack network")
 	ctx, cancel := n.timeoutCtx()
 	defer cancel()
-	if _, err := n.Svc.SetIpAddressType(ctx, &lightsail.SetIpAddressTypeInput{
+	_, err := n.Svc.SetIpAddressType(ctx, &lightsail.SetIpAddressTypeInput{
 		IpAddressType: types.IpAddressTypeDualstack,
 		ResourceName:  aws.String(n.name),
 		ResourceType:  types.ResourceTypeInstance,
-	}); err != nil {
-		n.Logger.Error(err)
-	}
+	})
+	return err
 }
 
 // RenewIP rotates the node's public IP (via static-IP re-attach for tcp4 or a
@@ -131,11 +161,15 @@ outer:
 				n.Logger.Error(err)
 			}
 		case "tcp6":
-			n.disableDualStack()
+			if err := n.disableDualStack(); err != nil {
+				n.Logger.Error(err)
+			}
 			if !waitFor(n.ctx, time.Second*3) {
 				break outer
 			}
-			n.enableDualStack()
+			if err := n.enableDualStack(); err != nil {
+				n.Logger.Error(err)
+			}
 			if err := n.setIp("ipv6"); err != nil {
 				n.Logger.Error(err)
 			}
