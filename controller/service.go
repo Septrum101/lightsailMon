@@ -21,6 +21,12 @@ import (
 const (
 	awsCallTimeout  = 10 * time.Second
 	shutdownTimeout = 15 * time.Second
+
+	// The connectivity gate is retried with short waits so a momentary blip
+	// doesn't skip the whole cycle.
+	gateRetries    = 2
+	gateMinBackoff = time.Second
+	gateMaxBackoff = 3 * time.Second
 )
 
 type Service struct {
@@ -87,7 +93,9 @@ func New(c *config.Config) *Service {
 	return s
 }
 
-// newConnectivityClient returns a resty client pinned to the given network.
+// newConnectivityClient returns a resty client pinned to the given network. It
+// retries transport errors and any status the connectivity gate treats as a
+// failure.
 func newConnectivityClient(network string, timeout int) *resty.Client {
 	dialer := &net.Dialer{}
 	client := resty.New().SetTimeout(time.Duration(timeout) * time.Second)
@@ -96,7 +104,15 @@ func newConnectivityClient(network string, timeout int) *resty.Client {
 			return dialer.DialContext(ctx, network, addr)
 		},
 	})
-	return client
+	return client.
+		SetRetryCount(gateRetries).
+		SetRetryWaitTime(gateMinBackoff).
+		SetRetryMaxWaitTime(gateMaxBackoff).
+		// A retry condition replaces resty's default of retrying transport
+		// errors only, so those are retried here explicitly.
+		AddRetryCondition(func(resp *resty.Response, err error) bool {
+			return err != nil || resp.StatusCode() > 299
+		})
 }
 
 func (s *Service) Start() {

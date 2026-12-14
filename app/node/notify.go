@@ -21,7 +21,7 @@ func (n *Node) pushMessage(isSuccess bool) error {
 		}
 		n.lastIP = n.ip
 
-		if err := n.Notifier.Send(n.domain+"("+n.Network+")", fmt.Sprintf("IP changed: %s", n.ip)); err != nil {
+		if err := n.Notifier.Send(n.ctx, n.domain+"("+n.Network+")", fmt.Sprintf("IP changed: %s", n.ip)); err != nil {
 			return err
 		}
 	} else {
@@ -32,7 +32,7 @@ func (n *Node) pushMessage(isSuccess bool) error {
 		}
 		n.lastFailNotify = time.Now()
 
-		if err := n.Notifier.Send(n.domain+"("+n.Network+")", fmt.Sprintf("[%s] Connection block after IP refresh 3 times", n.domain)); err != nil {
+		if err := n.Notifier.Send(n.ctx, n.domain+"("+n.Network+")", fmt.Sprintf("[%s] Connection block after IP refresh 3 times", n.domain)); err != nil {
 			return err
 		}
 	}

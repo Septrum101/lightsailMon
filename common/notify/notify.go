@@ -1,6 +1,10 @@
 package notify
 
+import (
+	"context"
+)
+
 // Notify sends a push notification message.
 type Notify interface {
-	Send(title string, content string) error
+	Send(ctx context.Context, title string, content string) error
 }

@@ -4,10 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/go-resty/resty/v2"
 	log "github.com/sirupsen/logrus"
 )
+
+// apiTimeout bounds each Google Domains API request.
+const apiTimeout = 10 * time.Second
 
 type Google struct {
 	username string
@@ -24,7 +28,7 @@ func New(c map[string]string) (*Google, error) {
 	}
 
 	cli := resty.New()
-	cli.SetBasicAuth(g.username, g.password).SetBaseURL("https://domains.google.com")
+	cli.SetBasicAuth(g.username, g.password).SetBaseURL("https://domains.google.com").SetTimeout(apiTimeout)
 	g.client = cli
 
 	return g, nil
@@ -49,7 +53,8 @@ func (g *Google) addUpdateDomainRecords(recordType string, domain string, ipAddr
 	switch recordType {
 	case "A":
 		if g.lastIpv4 == ipAddr {
-			return fmt.Errorf("[%s] IP %s have no change", domain, ipAddr)
+			// The record already resolves to this address.
+			return nil
 		}
 
 		if err := g.doRequest(ipAddr, domain); err != nil {
@@ -58,7 +63,8 @@ func (g *Google) addUpdateDomainRecords(recordType string, domain string, ipAddr
 		g.lastIpv4 = ipAddr
 	case "AAAA":
 		if g.lastIpv6 == ipAddr {
-			return fmt.Errorf("[%s] IP %s have no change", domain, ipAddr)
+			// The record already resolves to this address.
+			return nil
 		}
 
 		if err := g.doRequest(ipAddr, domain); err != nil {

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"testing"
 
 	"github.com/sirupsen/logrus"
@@ -10,7 +11,7 @@ type fakeNotifier struct {
 	calls int
 }
 
-func (f *fakeNotifier) Send(_ string, _ string) error {
+func (f *fakeNotifier) Send(_ context.Context, _ string, _ string) error {
 	f.calls++
 	return nil
 }

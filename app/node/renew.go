@@ -8,6 +8,16 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lightsail"
 	"github.com/aws/aws-sdk-go-v2/service/lightsail/types"
+
+	"github.com/Septrum101/lightsailMon/common/backoff"
+)
+
+const (
+	// readyAttempts and the delays poll the instance after an IP rotation
+	// until the new address is assigned, for about 30s at most.
+	readyAttempts  = 8
+	readyBaseDelay = 2 * time.Second
+	readyMaxDelay  = 5 * time.Second
 )
 
 // getInstance fetches the Lightsail instance with the node's timeout context.
@@ -21,12 +31,7 @@ func (n *Node) getInstance() (*lightsail.GetInstanceOutput, error) {
 func (n *Node) resolveIP(ipType string) error {
 	switch ipType {
 	case "ipv4":
-		inst, err := n.getInstance()
-		if err != nil {
-			return fmt.Errorf("get instance: %w", err)
-		}
-		n.ip = aws.ToString(inst.Instance.PublicIpAddress)
-		return nil
+		return n.readIp(ipType)
 	case "ipv6":
 		return n.resolveIPv6()
 	default:
@@ -59,17 +64,47 @@ func (n *Node) resolveIPv6() error {
 		}
 	}
 
-	if len(inst.Instance.Ipv6Addresses) == 0 {
-		return errors.New("instance has no ipv6 address assigned yet")
+	return n.takeIp(inst, "ipv6")
+}
+
+// takeIp updates n.ip with the instance address of the given type. It returns
+// an error, leaving n.ip untouched, when that address is not assigned yet.
+func (n *Node) takeIp(inst *lightsail.GetInstanceOutput, ipType string) error {
+	switch ipType {
+	case "ipv4":
+		ip := aws.ToString(inst.Instance.PublicIpAddress)
+		if ip == "" {
+			return errors.New("instance has no public ipv4 address assigned yet")
+		}
+		n.ip = ip
+	case "ipv6":
+		if len(inst.Instance.Ipv6Addresses) == 0 {
+			return errors.New("instance has no ipv6 address assigned yet")
+		}
+		n.ip = aws.ToString(&inst.Instance.Ipv6Addresses[0])
+	default:
+		return fmt.Errorf("unsupported ip type: %s", ipType)
 	}
-	n.ip = aws.ToString(&inst.Instance.Ipv6Addresses[0])
 	return nil
 }
 
-// setIp updates n.ip after an IP rotation; returns an error when the instance
-// cannot be read or the requested address type is not available yet.
+// readIp re-reads the instance and updates n.ip; returns an error when the
+// instance cannot be read or the requested address type is not assigned yet.
+func (n *Node) readIp(ipType string) error {
+	inst, err := n.getInstance()
+	if err != nil {
+		return fmt.Errorf("get instance: %w", err)
+	}
+	return n.takeIp(inst, ipType)
+}
+
+// setIp waits for the instance's new address to show up after an IP rotation
+// and updates n.ip. Lightsail assigns it asynchronously, so the instance is
+// polled with backoff; n.ip keeps its old value when it never shows up.
 func (n *Node) setIp(ipType string) error {
-	return n.resolveIP(ipType)
+	return backoff.Retry(n.ctx, readyAttempts, readyBaseDelay, readyMaxDelay, func(_ int) error {
+		return n.readIp(ipType)
+	})
 }
 
 // ipTypeOf maps a network to the address type used with Lightsail.
@@ -158,7 +193,9 @@ outer:
 			}
 			n.detachIP()
 			if err := n.setIp("ipv4"); err != nil {
+				// Without the new address there is nothing to probe: rotate again.
 				n.Logger.Error(err)
+				continue
 			}
 		case "tcp6":
 			if err := n.disableDualStack(); err != nil {
@@ -172,6 +209,7 @@ outer:
 			}
 			if err := n.setIp("ipv6"); err != nil {
 				n.Logger.Error(err)
+				continue
 			}
 		}
 

@@ -1,15 +1,14 @@
 package pushplus
 
 import (
+	"context"
 	"fmt"
-	"time"
 
-	"github.com/go-resty/resty/v2"
+	"github.com/Septrum101/lightsailMon/common/notify"
 )
 
-const notifyTimeout = 10 * time.Second
-
-var cli = resty.New().SetTimeout(notifyTimeout).SetRetryCount(3)
+// cli retries failed sends with backoff.
+var cli = notify.NewClient()
 
 type PushPlus struct {
 	Token string
@@ -21,7 +20,7 @@ type pushPlusResp struct {
 	Data string `json:"data"`
 }
 
-func (p *PushPlus) Send(title string, content string) error {
+func (p *PushPlus) Send(_ context.Context, title string, content string) error {
 	api := "https://www.pushplus.plus/send/"
 	rtn := &pushPlusResp{}
 	resp, err := cli.R().SetResult(rtn).SetBody(map[string]string{

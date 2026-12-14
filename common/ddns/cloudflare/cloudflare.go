@@ -15,6 +15,9 @@ type Cloudflare struct {
 	client *cloudflare.API
 }
 
+// apiTimeout bounds each Cloudflare API request.
+const apiTimeout = 10 * time.Second
+
 func New(c map[string]string) (*Cloudflare, error) {
 	cf := new(Cloudflare)
 
@@ -40,7 +43,7 @@ func (cf *Cloudflare) AddUpdateDomainRecords(network string, domain string, ipAd
 }
 
 func (cf *Cloudflare) addUpdateDomainRecords(recordType string, domain string, ipAddr string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
+	ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
 	defer cancel()
 
 	if ipAddr == "" {
@@ -55,7 +58,8 @@ func (cf *Cloudflare) addUpdateDomainRecords(recordType string, domain string, i
 	if len(records) > 0 {
 		for i := range records {
 			if records[i].Content == ipAddr {
-				return fmt.Errorf("ip %s have no change", ipAddr)
+				// The record already resolves to this address.
+				return nil
 			}
 			_, err = cf.client.UpdateDNSRecord(ctx, cloudflare.ZoneIdentifier(zoneID), cloudflare.UpdateDNSRecordParams{
 				Type:    recordType,
@@ -108,7 +112,9 @@ func (cf *Cloudflare) getRecords(ctx context.Context, recordType string, domain 
 
 func (cf *Cloudflare) GetDomainRecords(recordType string, domain string) (domains map[string]bool, err error) {
 	domains = make(map[string]bool)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
+	defer cancel()
+
 	_, records, err := cf.getRecords(ctx, recordType, domain)
 	if err != nil {
 		return nil, err

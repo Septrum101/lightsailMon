@@ -3,25 +3,27 @@ package node
 import (
 	"errors"
 	"time"
+
+	"github.com/Septrum101/lightsailMon/common/backoff"
 )
 
-// updateDomain pushes the current node IP to the DDNS provider.
+const (
+	// ddnsAttempts and the delays retry a DDNS write that failed.
+	ddnsAttempts  = 3
+	ddnsBaseDelay = 2 * time.Second
+	ddnsMaxDelay  = 4 * time.Second
+)
+
+// updateDomain pushes the current node IP to the DDNS provider, retrying a
+// failed write with backoff.
 func (n *Node) updateDomain() error {
 	if n.DdnsClient == nil {
 		return errors.New("ddns client is null")
 	}
 
-	var err error
-	for i := 0; i < 3; i++ {
-		if err = n.DdnsClient.AddUpdateDomainRecords(n.Network, n.domain, n.ip); err != nil {
-			time.Sleep(time.Second * 5)
-			continue
-		}
-
-		return nil
-	}
-
-	return err
+	return backoff.Retry(n.ctx, ddnsAttempts, ddnsBaseDelay, ddnsMaxDelay, func(_ int) error {
+		return n.DdnsClient.AddUpdateDomainRecords(n.Network, n.domain, n.ip)
+	})
 }
 
 // UpdateDomainIp checks DNS for a drift and fixes it when the record no longer
