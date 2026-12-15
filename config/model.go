@@ -18,6 +18,7 @@ type Node struct {
 	Region          string
 	InstanceName    string
 	Network         []string
+	Ipv6            bool // also monitor and renew over tcp6, like listing tcp6 in Network
 	Domain          string
 	Port            int
 }

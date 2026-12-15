@@ -2,9 +2,12 @@ package node
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/sirupsen/logrus"
+
+	cfg "github.com/Septrum101/lightsailMon/config"
 )
 
 type fakeNotifier struct {
@@ -20,6 +23,39 @@ func newTestNode() *Node {
 	return &Node{
 		Logger:   logrus.New().WithField("test", true),
 		Notifier: &fakeNotifier{},
+	}
+}
+
+func TestNetworks(t *testing.T) {
+	cases := []struct {
+		name    string
+		network []string
+		ipv6    bool
+		want    []string
+	}{
+		{"no network defaults to tcp4", nil, false, []string{"tcp4"}},
+		{"empty network defaults to tcp4", []string{}, false, []string{"tcp4"}},
+		{"option off", []string{"tcp4"}, false, []string{"tcp4"}},
+		{"option adds tcp6", []string{"tcp4"}, true, []string{"tcp4", "tcp6"}},
+		{"option without network keeps tcp4", nil, true, []string{"tcp4", "tcp6"}},
+		{"option with tcp6 already listed", []string{"tcp4", "tcp6"}, true, []string{"tcp4", "tcp6"}},
+		{"ipv6-only network", []string{"tcp6"}, false, []string{"tcp6"}},
+	}
+	for _, c := range cases {
+		got := networks(&cfg.Node{Network: c.network, Ipv6: c.ipv6})
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: networks = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestNetworksLeavesConfigUntouched(t *testing.T) {
+	c := &cfg.Node{Network: []string{"tcp4"}, Ipv6: true}
+
+	_ = networks(c)
+
+	if !slices.Equal(c.Network, []string{"tcp4"}) {
+		t.Fatalf("config network changed to %v", c.Network)
 	}
 }
 

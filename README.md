@@ -27,6 +27,7 @@ LogLevel: warning # Log level: debug, info, warn, error, fatal, panic
 Internal: 300 # Time to check the node connection (unit: second)
 Timeout: 15 # Timeout for the tcp request (unit: second)
 Concurrent: 20 # Max concurrent on nodes check
+Ipv6: false # Enable IPv6 monitoring; required for tcp6 networks and the per-node Ipv6 option
 
 DDNS:
   Enable: true
@@ -54,7 +55,7 @@ Nodes:
     SecretAccessKey: YOUR_AWS_SecretAccessKey
     Region: ap-northeast-1 # AWS service endpoints, check https://docs.aws.amazon.com/general/latest/gr/rande.html for help
     InstanceName: Debian-1
-    Network: tcp4 # The type of network (tcp4, tcp6)
+    # Network: [tcp4] # Optional: networks to monitor (tcp4, tcp6), defaults to [tcp4]
     Domain: node1.test.com # The node domain
     Port: 8080 # The node port
 
@@ -62,7 +63,7 @@ Nodes:
     SecretAccessKey: YOUR_AWS_SecretAccessKey
     Region: ap-northeast-1 # AWS service endpoints, check https://docs.aws.amazon.com/general/latest/gr/rande.html for help
     InstanceName: Debian-1
-    Network: tcp4 # The type of network (tcp4, tcp6)
+    Ipv6: true # Renew the instance IPv6 address: the node is also monitored over tcp6
     Domain: node2.test.com # The node domain
     Port: 8080 # The node port
 ```
