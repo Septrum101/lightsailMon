@@ -3,8 +3,6 @@ package monitor
 import (
 	"context"
 
-	"log/slog"
-
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
@@ -32,7 +30,7 @@ func (s *Service) renew(blocked []*node.Node) {
 	}
 	for client, region := range clients {
 		if err := client.AllocateManagedStaticIP(s.ctx); err != nil {
-			slog.Error("static IP allocation failed", "region", region, "err", err)
+			s.logger.Error("static IP allocation failed", "region", region, "err", err)
 		}
 	}
 
@@ -59,7 +57,7 @@ func (s *Service) renew(blocked []*node.Node) {
 	// release static IPs
 	for client, region := range clients {
 		if err := client.ReleaseManagedStaticIP(s.ctx); err != nil {
-			slog.Error("static IP release failed", "region", region, "err", err)
+			s.logger.Error("static IP release failed", "region", region, "err", err)
 		}
 	}
 }

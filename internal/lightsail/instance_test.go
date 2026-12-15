@@ -131,7 +131,7 @@ func newTestClient(t *testing.T, f *fakeLightsail) *Client {
 // newTestInstance returns the instance "inst" as the fake API describes it.
 func newTestInstance(t *testing.T, f *fakeLightsail) *Instance {
 	t.Helper()
-	return NewInstance(newTestClient(t, f), "inst", "ap-northeast-1")
+	return NewInstance(newTestClient(t, f), "inst", "ap-northeast-1", nil)
 }
 
 // Instance documents as GetInstance returns them.
@@ -403,7 +403,7 @@ func TestRotationsTakeTurnsPerClient(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		a := NewInstance(client, "a", "ap-northeast-1")
+		a := NewInstance(client, "a", "ap-northeast-1", nil)
 		_ = a.rotateIPv4(ctx)
 	}()
 

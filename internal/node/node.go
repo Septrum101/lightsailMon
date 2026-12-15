@@ -42,6 +42,8 @@ type Options struct {
 	DDNS         ddns.Provider
 	Notifier     notify.Sender
 	ProbeTimeout time.Duration
+	// Logger receives the node's lines; nil means slog's default logger.
+	Logger *slog.Logger
 }
 
 // Node is one address, IPv4 or IPv6, of an instance: probed on a port and
@@ -68,9 +70,13 @@ func New(ctx context.Context, inst Instance, family ipfamily.Family, domain stri
 	if opt.ProbeTimeout <= 0 {
 		opt.ProbeTimeout = defaultProbeTimeout
 	}
+	logger := opt.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	return &Node{
 		Family: family,
-		Logger: slog.Default().With(
+		Logger: logger.With(
 			"instance", inst.Name(),
 			"region", inst.Region(),
 			"network", family,

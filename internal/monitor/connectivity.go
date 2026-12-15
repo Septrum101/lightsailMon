@@ -1,7 +1,6 @@
 package monitor
 
 import (
-	"log/slog"
 	"time"
 
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
@@ -23,13 +22,13 @@ func (s *Service) hostOnline(f ipfamily.Family) bool {
 	}
 
 	if err != nil {
-		slog.Error("connectivity check failed", "network", f, "url", gateURL, "err", err)
+		s.logger.Error("connectivity check failed", "network", f, "url", gateURL, "err", err)
 		return false
 	}
 	if resp.StatusCode() > 299 {
-		slog.Error("connectivity check failed", "network", f, "url", gateURL, "status", resp.StatusCode())
+		s.logger.Error("connectivity check failed", "network", f, "url", gateURL, "status", resp.StatusCode())
 		return false
 	}
-	slog.Info("host can reach the internet", "network", f, "ms", time.Since(start).Milliseconds())
+	s.logger.Info("host can reach the internet", "network", f, "ms", time.Since(start).Milliseconds())
 	return true
 }

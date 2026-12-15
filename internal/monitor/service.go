@@ -33,8 +33,9 @@ const (
 // Service is one run of the tool: the nodes, the schedule and the worker
 // pool. A config reload builds a new one in its place.
 type Service struct {
-	cfg   *config.Config
-	nodes []*node.Node
+	cfg    *config.Config
+	logger *slog.Logger
+	nodes  []*node.Node
 	// client is behind every node: the one that allocates and releases the
 	// managed static IP when the node's IPv4 is rotated.
 	client map[*node.Node]staticIPClient
@@ -54,17 +55,17 @@ type Service struct {
 // instance that cannot be read now is only logged: every cycle reads it
 // again, so it recovers without a restart.
 func New(cfg *config.Config) (*Service, error) {
-	level, err := config.ParseLogLevel(cfg.LogLevel)
+	logger, err := newLogger(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("log level: %w", err)
+		return nil, err
 	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-		Level:     level,
-		AddSource: level <= slog.LevelDebug,
-	})))
+	// One logger for the whole run, also for the parts that log through
+	// slog's default: the config file watch and the DDNS clients.
+	slog.SetDefault(logger)
 
 	s := &Service{
 		cfg:    cfg,
+		logger: logger,
 		cron:   cron.New(),
 		http:   map[ipfamily.Family]*resty.Client{},
 		worker: make(chan struct{}, cfg.Concurrent),
@@ -91,7 +92,7 @@ func New(cfg *config.Config) (*Service, error) {
 	if cfg.Notify.Enabled() {
 		notifier = cfg.Notify.Provider
 	}
-	slog.Info("settings",
+	logger.Info("settings",
 		"log_level", cfg.LogLevel,
 		"concurrent", cfg.Concurrent,
 		"ddns", ddns,
@@ -108,6 +109,19 @@ func New(cfg *config.Config) (*Service, error) {
 	return s, nil
 }
 
+// newLogger returns the logger of the run: one line per record on stderr,
+// with the source file from debug level down.
+func newLogger(cfg *config.Config) (*slog.Logger, error) {
+	level, err := config.ParseLogLevel(cfg.LogLevel)
+	if err != nil {
+		return nil, fmt.Errorf("log level: %w", err)
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		Level:     level,
+		AddSource: level <= slog.LevelDebug,
+	})), nil
+}
+
 // Start runs the first check right away, then one every Interval.
 func (s *Service) Start() error {
 	s.Check()
@@ -119,7 +133,7 @@ func (s *Service) Start() error {
 	}
 
 	s.cron.Start()
-	slog.Info("started", "nodes", len(s.nodes), "interval", time.Duration(s.cfg.Interval)*time.Second)
+	s.logger.Info("started", "nodes", len(s.nodes), "interval", time.Duration(s.cfg.Interval)*time.Second)
 	return nil
 }
 
@@ -131,7 +145,7 @@ func (s *Service) Close() {
 	}
 	s.closed = true
 	s.mu.Unlock()
-	slog.Info("stopping")
+	s.logger.Info("stopping")
 
 	s.cancel()
 
@@ -150,7 +164,7 @@ func (s *Service) Close() {
 	select {
 	case <-done:
 	case <-time.After(shutdownTimeout):
-		slog.Warn("gave up waiting for in-flight tasks", "timeout", shutdownTimeout)
+		s.logger.Warn("gave up waiting for in-flight tasks", "timeout", shutdownTimeout)
 	}
 }
 
@@ -189,7 +203,7 @@ func (s *Service) Check() {
 		if !s.cfg.IPv6 {
 			reason = "Ipv6 is off in the config"
 		}
-		slog.Warn("tcp6 checks skipped", "reason", reason)
+		s.logger.Warn("tcp6 checks skipped", "reason", reason)
 	}
 
 	s.renew(s.blockedNodes(hasIPv6))

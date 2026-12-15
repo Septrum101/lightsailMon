@@ -47,13 +47,17 @@ type Instance struct {
 	ipv6 string
 }
 
-// NewInstance returns the instance called name in region.
-func NewInstance(client *Client, name, region string) *Instance {
+// NewInstance returns the instance called name in region. Its lines go to
+// logger, or to slog's default logger when that is nil.
+func NewInstance(client *Client, name, region string, logger *slog.Logger) *Instance {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	return &Instance{
 		client: client,
 		name:   name,
 		region: region,
-		logger: slog.Default().With("instance", name, "region", region),
+		logger: logger.With("instance", name, "region", region),
 	}
 }
 

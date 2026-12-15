@@ -20,7 +20,10 @@ import (
 // buildNodes creates the nodes of the config, one per monitored address
 // family of every instance.
 func (s *Service) buildNodes() ([]*node.Node, error) {
-	opt := node.Options{ProbeTimeout: time.Duration(s.cfg.Timeout) * time.Second}
+	opt := node.Options{
+		ProbeTimeout: time.Duration(s.cfg.Timeout) * time.Second,
+		Logger:       s.logger,
+	}
 	if s.cfg.DDNS.Enabled() {
 		ddns, err := newDDNS(s.cfg.DDNS)
 		if err != nil {
@@ -45,7 +48,7 @@ func (s *Service) buildNodes() ([]*node.Node, error) {
 			}
 			clients[key] = client
 		}
-		inst := lightsail.NewInstance(client, ci.Name, ci.Region)
+		inst := lightsail.NewInstance(client, ci.Name, ci.Region, s.logger)
 
 		families, err := ci.Families()
 		if err != nil {

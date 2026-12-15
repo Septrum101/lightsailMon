@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"slices"
 	"sync"
@@ -84,6 +85,7 @@ func newTestService(t *testing.T, nodes ...*node.Node) *Service {
 	t.Cleanup(cancel)
 
 	s := &Service{
+		logger: slog.Default(),
 		nodes:  nodes,
 		client: map[*node.Node]staticIPClient{},
 		worker: make(chan struct{}, len(nodes)),
