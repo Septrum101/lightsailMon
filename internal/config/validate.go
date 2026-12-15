@@ -5,15 +5,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	log "github.com/sirupsen/logrus"
 )
 
 // Validate reports what makes the config unusable, so that it is refused up
 // front instead of failing on every cycle. Messages name the keys as they
 // are spelled in the file.
 func Validate(c *Config) error {
-	if _, err := log.ParseLevel(c.LogLevel); err != nil {
+	if _, err := ParseLogLevel(c.LogLevel); err != nil {
 		return fmt.Errorf("LogLevel: %w", err)
 	}
 	if c.Interval <= 0 {

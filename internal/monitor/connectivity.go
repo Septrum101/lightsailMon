@@ -1,9 +1,10 @@
 package monitor
 
 import (
+	"fmt"
 	"time"
 
-	log "github.com/sirupsen/logrus"
+	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 )
@@ -18,13 +19,13 @@ func (s *Service) hostOnline(f ipfamily.Family) bool {
 	start := time.Now()
 	resp, err := s.http[f].R().SetContext(s.ctx).Get(gateURL)
 	if err != nil {
-		log.Error(err)
+		slog.Error(err.Error())
 		return false
 	}
 	if resp.StatusCode() > 299 {
-		log.Error(resp.String())
+		slog.Error(resp.String())
 		return false
 	}
-	log.WithField("network", f).Infof("Internet reachable: %d ms", time.Since(start).Milliseconds())
+	slog.Default().With("network", f).Info(fmt.Sprintf("Internet reachable: %d ms", time.Since(start).Milliseconds()))
 	return true
 }

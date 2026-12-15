@@ -1,11 +1,12 @@
 package monitor
 
 import (
+	"fmt"
 	"os"
 	"sync"
 	"time"
 
-	log "github.com/sirupsen/logrus"
+	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/config"
 )
@@ -30,10 +31,10 @@ func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
 	// to close it.
 	var mu sync.Mutex
 	err = src.OnChange(reloadSettle, func() {
-		log.Println("Config file changed, reloading")
+		slog.Info("Config file changed, reloading")
 		next, err := reload(src)
 		if err != nil {
-			log.Errorf("keeping the previous config: %v", err)
+			slog.Error(fmt.Sprintf("keeping the previous config: %v", err))
 			return
 		}
 
@@ -45,13 +46,13 @@ func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
 		mu.Unlock()
 
 		if err := next.Start(); err != nil {
-			log.Error(err)
+			slog.Error(err.Error())
 			next.Close()
 		}
 	})
 	if err != nil {
 		// Monitoring goes on; only the reload is missing.
-		log.Errorf("the config file is not watched, changes need a restart: %v", err)
+		slog.Error(fmt.Sprintf("the config file is not watched, changes need a restart: %v", err))
 	}
 
 	<-stop

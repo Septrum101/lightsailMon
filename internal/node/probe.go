@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"time"
@@ -58,11 +59,11 @@ func (n *Node) IsBlocked() bool {
 		if pathErr, ok := errors.AsType[*net.OpError](err); ok && pathErr.Addr != nil {
 			blocked = true
 		}
-		n.Logger.Errorf("after %d attempts, last error: %s (blocked=%t)", probeAttempts, err, blocked)
+		n.Logger.Error(fmt.Sprintf("after %d attempts, last error: %s (blocked=%t)", probeAttempts, err, blocked))
 		return blocked
 	}
 
-	n.Logger.Infof("Tcping: %d ms", delay)
+	n.Logger.Info(fmt.Sprintf("Tcping: %d ms", delay))
 	return false
 }
 

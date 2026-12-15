@@ -9,7 +9,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lightsail/types"
-	"github.com/sirupsen/logrus"
+	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/backoff"
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
@@ -39,7 +39,7 @@ type Instance struct {
 	client *Client
 	name   string
 	region string
-	logger *logrus.Entry
+	logger *slog.Logger
 
 	mu   sync.Mutex
 	typ  types.IpAddressType // as of the last read; "" before the first
@@ -53,7 +53,7 @@ func NewInstance(client *Client, name, region string) *Instance {
 		client: client,
 		name:   name,
 		region: region,
-		logger: logrus.WithField("instance", name),
+		logger: slog.Default().With("instance", name),
 	}
 }
 
@@ -187,7 +187,7 @@ func (i *Instance) rotateIPv4(ctx context.Context) error {
 	if err := i.client.attachStaticIP(ctx, i.name, managedStaticIP); err != nil {
 		// Logged, not returned: the request may still have gone through,
 		// and the check after the rotation tells whether it worked.
-		i.logger.Error(err)
+		i.logger.Error(err.Error())
 	}
 	if !backoff.Sleep(ctx, rotationWait) {
 		return ctx.Err()
@@ -195,7 +195,7 @@ func (i *Instance) rotateIPv4(ctx context.Context) error {
 
 	i.logger.Debug("Detach static IP")
 	if err := i.client.detachStaticIP(ctx, managedStaticIP); err != nil {
-		i.logger.Error(err)
+		i.logger.Error(err.Error())
 	}
 	return nil
 }
@@ -205,7 +205,7 @@ func (i *Instance) rotateIPv4(ctx context.Context) error {
 func (i *Instance) rotateIPv6(ctx context.Context) error {
 	i.logger.Debug("Switch to IPv4-only")
 	if err := i.client.setIPAddressType(ctx, i.name, types.IpAddressTypeIpv4); err != nil {
-		i.logger.Error(err)
+		i.logger.Error(err.Error())
 	}
 	if !backoff.Sleep(ctx, rotationWait) {
 		return ctx.Err()
@@ -213,7 +213,7 @@ func (i *Instance) rotateIPv6(ctx context.Context) error {
 
 	i.logger.Debug("Switch back to dual-stack")
 	if err := i.client.setIPAddressType(ctx, i.name, types.IpAddressTypeDualstack); err != nil {
-		i.logger.Error(err)
+		i.logger.Error(err.Error())
 	}
 	return nil
 }

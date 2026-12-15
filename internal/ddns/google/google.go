@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
-	log "github.com/sirupsen/logrus"
+	"log/slog"
 )
 
 // Google implements ddns.Provider for the Google Domains dynamic DNS API.
@@ -70,6 +70,6 @@ func (g *Google) push(ctx context.Context, ip, name string) error {
 	if !strings.Contains(respStr, "good") && !strings.Contains(respStr, "nochg") {
 		return fmt.Errorf("[%s] update record failure, Error: %s", name, respStr)
 	}
-	log.Printf("[%s] update record success, IP: %s", name, ip)
+	slog.Info(fmt.Sprintf("[%s] update record success, IP: %s", name, ip))
 	return nil
 }

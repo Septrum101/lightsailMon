@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"fmt"
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
@@ -32,7 +33,7 @@ func (s *Service) blockedNodes(hasIPv6 bool) []*node.Node {
 			// self-heal: a node whose boot-time resolution failed is retried
 			// each cycle so it can be probed and synced without a restart.
 			if err := n.Resolve(); err != nil {
-				n.Logger.Errorf("retry resolve instance IP: %v", err)
+				n.Logger.Error(fmt.Sprintf("retry resolve instance IP: %v", err))
 			}
 
 			// Sync the DNS record alongside the probe; counted before launch so
@@ -41,7 +42,7 @@ func (s *Service) blockedNodes(hasIPv6 bool) []*node.Node {
 			go func() {
 				defer s.wg.Done()
 				if err := n.SyncDNS(); err != nil {
-					n.Logger.Errorf("Failed to update domain IP: %v", err)
+					n.Logger.Error(fmt.Sprintf("Failed to update domain IP: %v", err))
 				}
 			}()
 

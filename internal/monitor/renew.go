@@ -3,7 +3,7 @@ package monitor
 import (
 	"context"
 
-	log "github.com/sirupsen/logrus"
+	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 	"github.com/Septrum101/lightsailMon/internal/node"
@@ -32,7 +32,7 @@ func (s *Service) renew(blocked []*node.Node) {
 	}
 	for client := range clients {
 		if err := client.AllocateManagedStaticIP(s.ctx); err != nil {
-			log.Error(err)
+			slog.Error(err.Error())
 		}
 	}
 
@@ -59,7 +59,7 @@ func (s *Service) renew(blocked []*node.Node) {
 	// release static IPs
 	for client := range clients {
 		if err := client.ReleaseManagedStaticIP(s.ctx); err != nil {
-			log.Error(err)
+			slog.Error(err.Error())
 		}
 	}
 }

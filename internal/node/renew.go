@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/Septrum101/lightsailMon/internal/lightsail"
 )
@@ -38,7 +39,7 @@ func (n *Node) Renew() {
 
 	// The address may have changed even when the node is still unreachable.
 	if err := n.SyncDNS(); err != nil {
-		n.Logger.Errorf("Sync DNS after renew: %v", err)
+		n.Logger.Error(fmt.Sprintf("Sync DNS after renew: %v", err))
 	}
 
 	var err error
@@ -51,7 +52,7 @@ func (n *Node) Renew() {
 		err = n.notifyRenewFailed()
 	}
 	if err != nil {
-		n.Logger.Error(err)
+		n.Logger.Error(err.Error())
 	}
 }
 
@@ -65,17 +66,17 @@ func (n *Node) rotateUntilReachable() error {
 			return n.ctx.Err()
 		}
 		if errors.Is(err, lightsail.ErrNotRotatable) {
-			n.Logger.Error(err)
+			n.Logger.Error(err.Error())
 			return err
 		}
 		if err != nil {
 			// Without a new address there is nothing to probe: rotate again.
-			n.Logger.Error(err)
+			n.Logger.Error(err.Error())
 			continue
 		}
 
 		if _, err := n.probe(); err != nil {
-			n.Logger.Errorf("Renew post check: %v, attempt %d/%d", err, attempt, renewAttempts)
+			n.Logger.Error(fmt.Sprintf("Renew post check: %v, attempt %d/%d", err, attempt, renewAttempts))
 			continue
 		}
 		n.Logger.Info("Renew post check: success")

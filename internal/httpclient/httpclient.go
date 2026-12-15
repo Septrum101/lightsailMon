@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
-	log "github.com/sirupsen/logrus"
+	"log/slog"
 )
 
 // Options tunes New.
@@ -50,7 +50,7 @@ func New(opt Options) *resty.Client {
 			if err == nil {
 				err = fmt.Errorf("status %d", resp.StatusCode())
 			}
-			log.Debugf("[http] %s %s: attempt %d failed: %v", resp.Request.Method, resp.Request.URL, resp.Request.Attempt, err)
+			slog.Debug(fmt.Sprintf("[http] %s %s: attempt %d failed: %v", resp.Request.Method, resp.Request.URL, resp.Request.Attempt, err))
 		})
 
 	if opt.Network != "" {

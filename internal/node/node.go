@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/sirupsen/logrus"
+	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/ddns"
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
@@ -50,7 +50,7 @@ type Options struct {
 // published under a domain.
 type Node struct {
 	Family ipfamily.Family
-	Logger *logrus.Entry
+	Logger *slog.Logger
 
 	instance Instance
 	port     int
@@ -72,7 +72,7 @@ func New(ctx context.Context, inst Instance, family ipfamily.Family, domain stri
 	}
 	return &Node{
 		Family:   family,
-		Logger:   logrus.WithField("domain", fmt.Sprintf("%s(%s)", domain, family)),
+		Logger:   slog.Default().With("domain", fmt.Sprintf("%s(%s)", domain, family)),
 		instance: inst,
 		port:     port,
 		domain:   domain,

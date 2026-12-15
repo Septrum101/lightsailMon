@@ -5,12 +5,13 @@ package monitor
 import (
 	"context"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
 	"github.com/go-resty/resty/v2"
 	"github.com/robfig/cron/v3"
-	log "github.com/sirupsen/logrus"
+	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/config"
 	"github.com/Septrum101/lightsailMon/internal/httpclient"
@@ -52,14 +53,14 @@ type Service struct {
 // instance that cannot be read now is only logged: every cycle reads it
 // again, so it recovers without a restart.
 func New(cfg *config.Config) (*Service, error) {
-	level, err := log.ParseLevel(cfg.LogLevel)
+	level, err := config.ParseLogLevel(cfg.LogLevel)
 	if err != nil {
 		return nil, fmt.Errorf("log level: %w", err)
 	}
-	log.SetLevel(level)
-	if level == log.DebugLevel {
-		log.SetReportCaller(true)
-	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		Level:     level,
+		AddSource: level <= slog.LevelDebug,
+	})))
 
 	s := &Service{
 		cfg:    cfg,
@@ -103,7 +104,7 @@ func New(cfg *config.Config) (*Service, error) {
 
 // Start runs the first check right away, then one every Interval.
 func (s *Service) Start() error {
-	log.Info("Initial connection test..")
+	slog.Info("Initial connection test..")
 	s.Check()
 
 	// cron check
@@ -113,12 +114,12 @@ func (s *Service) Start() error {
 	}
 
 	s.cron.Start()
-	log.Warnln(config.AppName, "Started")
+	slog.Warn(config.AppName + " Started")
 	return nil
 }
 
 func (s *Service) Close() {
-	log.Infoln(config.AppName, "Closing..")
+	slog.Info(config.AppName + " Closing..")
 
 	s.mu.Lock()
 	if s.closed {
@@ -144,7 +145,7 @@ func (s *Service) Close() {
 	select {
 	case <-done:
 	case <-time.After(shutdownTimeout):
-		log.Warnln(config.AppName, "timeout waiting for in-flight tasks to stop")
+		slog.Warn(config.AppName + " timeout waiting for in-flight tasks to stop")
 	}
 }
 

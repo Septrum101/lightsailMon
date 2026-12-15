@@ -1,13 +1,14 @@
 package config
 
 import (
+	"fmt"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-	log "github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
+	"log/slog"
 )
 
 // Source is the configuration file, watched for changes.
@@ -88,7 +89,7 @@ func (s *Source) OnChange(settle time.Duration, fn func()) error {
 			defer busy.Unlock()
 
 			if err := s.v.ReadInConfig(); err != nil {
-				log.Errorf("config file %s, keeping the previous one: %v", file, err)
+				slog.Error(fmt.Sprintf("config file %s, keeping the previous one: %v", file, err))
 				return
 			}
 			fn()
@@ -113,7 +114,7 @@ func (s *Source) OnChange(settle time.Duration, fn func()) error {
 				if !ok {
 					return
 				}
-				log.Error(err)
+				slog.Error(err.Error())
 			}
 		}
 	}()
