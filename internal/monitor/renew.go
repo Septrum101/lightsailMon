@@ -37,7 +37,7 @@ func (s *Service) clientFor(region, accessKey, secret string) *lightsail.Client 
 	return svc
 }
 
-func (s *Service) changeNodeIps(blockNodes []*node.Node) {
+func (s *Service) renew(blockNodes []*node.Node) {
 	if len(blockNodes) == 0 {
 		return
 	}
@@ -71,7 +71,7 @@ func (s *Service) changeNodeIps(blockNodes []*node.Node) {
 				<-s.worker
 			}()
 
-			n.RenewIP()
+			n.Renew()
 		}(blockNodes[i])
 	}
 	s.wg.Wait()

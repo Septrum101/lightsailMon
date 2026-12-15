@@ -27,7 +27,7 @@ func useTestServer(t *testing.T, srv *httptest.Server) *Telegram {
 		SetRetryWaitTime(time.Millisecond).
 		SetRetryMaxWaitTime(maxWait)
 
-	return &Telegram{ApiHost: strings.TrimPrefix(srv.URL, "https://"), ChatID: "1", Token: "token"}
+	return &Telegram{APIHost: strings.TrimPrefix(srv.URL, "https://"), ChatID: "1", Token: "token"}
 }
 
 func TestSendSucceeds(t *testing.T) {

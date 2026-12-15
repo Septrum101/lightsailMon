@@ -4,7 +4,7 @@ import (
 	"context"
 )
 
-// Notify sends a push notification message.
-type Notify interface {
+// Sender sends a push notification message.
+type Sender interface {
 	Send(ctx context.Context, title string, content string) error
 }

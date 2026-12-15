@@ -10,7 +10,7 @@ import (
 
 func (s *Service) checkIpv4() bool {
 	start := time.Now()
-	resp, err := s.cli4.R().Get("http://www.baidu.com/favicon.ico")
+	resp, err := s.http4.R().Get("http://www.baidu.com/favicon.ico")
 	if err != nil {
 		log.Error(err)
 		return false
@@ -20,13 +20,13 @@ func (s *Service) checkIpv4() bool {
 		log.Error(resp.String())
 		return false
 	}
-	log.WithField("domian", "ipv4.connectivity").Infof("Tcping: %d ms", delay.Milliseconds())
+	log.WithField("domain", "ipv4.connectivity").Infof("Tcping: %d ms", delay.Milliseconds())
 	return true
 }
 
 func (s *Service) checkIpv6() bool {
 	start := time.Now()
-	resp, err := s.cli6.R().Get("http://www.baidu.com")
+	resp, err := s.http6.R().Get("http://www.baidu.com")
 	if err != nil {
 		log.Error(err)
 		return false
@@ -36,11 +36,11 @@ func (s *Service) checkIpv6() bool {
 		log.Error(resp.String())
 		return false
 	}
-	log.WithField("domian", "ipv6.connectivity").Infof("Tcping: %d ms", delay.Milliseconds())
+	log.WithField("domain", "ipv6.connectivity").Infof("Tcping: %d ms", delay.Milliseconds())
 	return true
 }
 
-func (s *Service) getBlockNodes() []*node.Node {
+func (s *Service) blockedNodes() []*node.Node {
 	nodesChan := make(chan *node.Node)
 
 	// get block nodes
@@ -57,14 +57,14 @@ func (s *Service) getBlockNodes() []*node.Node {
 			}()
 
 			// check host ipv6 is availiable
-			if n.Network == "tcp6" && !s.isIpv6 {
+			if n.Network == "tcp6" && !s.hasIPv6 {
 				n.Logger.Error("Host's ipv6 network is not supported")
 				return
 			}
 
 			// self-heal: a node whose boot-time IP resolution failed is retried
 			// each cycle so it can be probed and synced without a restart.
-			if err := n.RefreshIP(); err != nil {
+			if err := n.Resolve(); err != nil {
 				n.Logger.Errorf("retry resolve instance IP: %v", err)
 			}
 
@@ -73,12 +73,12 @@ func (s *Service) getBlockNodes() []*node.Node {
 			s.wg.Add(1)
 			go func() {
 				defer s.wg.Done()
-				if err := n.UpdateDomainIp(); err != nil {
+				if err := n.SyncDNS(); err != nil {
 					n.Logger.Errorf("Failed to update domain IP: %v", err)
 				}
 			}()
 
-			if n.IsBlock() {
+			if n.IsBlocked() {
 				// add to blockNodes channel
 				nodesChan <- n
 			}

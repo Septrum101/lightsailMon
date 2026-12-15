@@ -26,9 +26,9 @@ func (n *Node) updateDomain() error {
 	})
 }
 
-// UpdateDomainIp checks DNS for a drift and fixes it when the record no longer
+// SyncDNS checks DNS for a drift and fixes it when the record no longer
 // points at the current node IP.
-func (n *Node) UpdateDomainIp() error {
+func (n *Node) SyncDNS() error {
 	if n.DdnsClient == nil {
 		return errors.New("ddns client is null")
 	}

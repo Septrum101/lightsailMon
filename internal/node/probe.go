@@ -39,8 +39,8 @@ func (n *Node) checkConnection() (int64, error) {
 	return d, err
 }
 
-// IsBlock reports whether the node is unreachable (its IP is likely blocked).
-func (n *Node) IsBlock() bool {
+// IsBlocked reports whether the node is unreachable (its IP is likely blocked).
+func (n *Node) IsBlocked() bool {
 	delay, err := n.checkConnection()
 	if err != nil {
 		blocked := false

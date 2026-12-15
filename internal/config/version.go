@@ -11,6 +11,6 @@ var (
 	date    = "unknown"
 )
 
-func ShowVersion() {
+func PrintVersion() {
 	fmt.Printf("%s %s, built at %s\n%s\n", AppName, version, date, intro)
 }

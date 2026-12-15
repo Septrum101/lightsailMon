@@ -2,23 +2,22 @@ package config
 
 type Config struct {
 	LogLevel   string
-	Internal   int
+	Interval   int `mapstructure:"Internal"` // the config key keeps its original spelling
 	Timeout    int
-	Nameserver string
 	Concurrent int
-	Ipv6       bool
+	IPv6       bool
 	DDNS       *DDNS
 	Notify     *Notify
-	Nodes      []*Node
+	Instances  []*Instance `mapstructure:"Nodes"`
 }
 
-type Node struct {
+type Instance struct {
 	AccessKeyID     string
 	SecretAccessKey string
 	Region          string
-	InstanceName    string
+	Name            string `mapstructure:"InstanceName"`
 	Network         []string
-	Ipv6            bool // also monitor and renew over tcp6, like listing tcp6 in Network
+	IPv6            bool // also monitor and renew over tcp6, like listing tcp6 in Network
 	Domain          string
 	Port            int
 }

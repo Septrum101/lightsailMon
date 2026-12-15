@@ -42,7 +42,7 @@ func TestNetworks(t *testing.T) {
 		{"ipv6-only network", []string{"tcp6"}, false, []string{"tcp6"}},
 	}
 	for _, c := range cases {
-		got := networks(&cfg.Node{Network: c.network, Ipv6: c.ipv6})
+		got := networks(&cfg.Instance{Network: c.network, IPv6: c.ipv6})
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: networks = %v, want %v", c.name, got, c.want)
 		}
@@ -50,12 +50,12 @@ func TestNetworks(t *testing.T) {
 }
 
 func TestNetworksLeavesConfigUntouched(t *testing.T) {
-	c := &cfg.Node{Network: []string{"tcp4"}, Ipv6: true}
+	c := &cfg.Instance{Network: []string{"tcp4"}, IPv6: true}
 
 	_ = networks(c)
 
 	if !slices.Equal(c.Network, []string{"tcp4"}) {
-		t.Fatalf("config network changed to %v", c.Network)
+		t.Fatalf("config networks changed to %v", c.Network)
 	}
 }
 

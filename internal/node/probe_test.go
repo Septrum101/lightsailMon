@@ -62,7 +62,7 @@ func TestIsBlockIgnoresCancelledProbe(t *testing.T) {
 
 	n := newTestNode()
 	n.Network, n.ip, n.port, n.ctx = "tcp4", "127.0.0.1", 1, ctx
-	if n.IsBlock() {
+	if n.IsBlocked() {
 		t.Fatal("a cancelled probe must not count as blocked")
 	}
 }

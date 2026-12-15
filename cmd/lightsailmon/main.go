@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	config.ShowVersion()
+	config.PrintVersion()
 
 	printVersion := flag.Bool("version", false, "show version")
 	flag.Parse()

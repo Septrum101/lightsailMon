@@ -25,8 +25,8 @@ type Node struct {
 	Network    string
 	Svc        *lightsail.Client
 	Timeout    time.Duration
-	DdnsClient ddns.Client
-	Notifier   notify.Notify
+	DdnsClient ddns.Provider
+	Notifier   notify.Sender
 	Logger     *logrus.Entry
 
 	name           string

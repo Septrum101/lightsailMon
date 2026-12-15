@@ -17,7 +17,7 @@ import (
 var cli = httpclient.New().SetRetryAfter(retryAfter)
 
 type Telegram struct {
-	ApiHost string
+	APIHost string
 	ChatID  string
 	Token   string
 }
@@ -54,7 +54,7 @@ func decode(resp *resty.Response) telegramResp {
 }
 
 func (t *Telegram) Send(ctx context.Context, title string, content string) error {
-	api := fmt.Sprintf("https://%s/bot%s/sendMessage", t.ApiHost, t.Token)
+	api := fmt.Sprintf("https://%s/bot%s/sendMessage", t.APIHost, t.Token)
 
 	resp, err := cli.R().SetContext(ctx).SetBody(map[string]any{
 		"chat_id": t.ChatID,

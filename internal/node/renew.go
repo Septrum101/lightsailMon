@@ -115,10 +115,10 @@ func ipTypeOf(network string) string {
 	return "ipv4"
 }
 
-// RefreshIP resolves the instance IP when the node has none yet (e.g. the
+// Resolve resolves the instance IP when the node has none yet (e.g. the
 // boot-time GetInstance failed). It is a no-op once an IP is known and is
 // meant to be called once per monitoring cycle.
-func (n *Node) RefreshIP() error {
+func (n *Node) Resolve() error {
 	if n.ip != "" {
 		return nil
 	}
@@ -176,10 +176,10 @@ func (n *Node) enableDualStack() error {
 	return err
 }
 
-// RenewIP rotates the node's public IP (via static-IP re-attach for tcp4 or a
+// Renew rotates the node's public IP (via static-IP re-attach for tcp4 or a
 // dual-stack toggle for tcp6), re-checks connectivity, then syncs DNS and
 // sends a notification.
-func (n *Node) RenewIP() {
+func (n *Node) Renew() {
 	n.Logger.Warn("Change node IP")
 	isSuccess := false
 

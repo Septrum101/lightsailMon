@@ -35,8 +35,8 @@ type Service struct {
 	nodes    []*node.Node
 	cron     *cron.Cron
 	wg       sync.WaitGroup
-	cli4     *resty.Client
-	cli6     *resty.Client
+	http4    *resty.Client
+	http6    *resty.Client
 	ctx      context.Context
 	cancel   context.CancelFunc
 	mu       sync.Mutex
@@ -44,21 +44,21 @@ type Service struct {
 	internal int
 	timeout  int
 	worker   chan bool
-	isIpv6   bool
+	hasIPv6  bool
 }
 
 func New(c *config.Config) *Service {
 	s := &Service{
 		conf:     c,
 		cron:     cron.New(),
-		internal: c.Internal,
+		internal: c.Interval,
 		timeout:  c.Timeout,
 		worker:   make(chan bool, c.Concurrent),
 		svcCache: make(map[string]*lightsail.Client),
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.cli4 = newConnectivityClient("tcp4", c.Timeout)
-	s.cli6 = newConnectivityClient("tcp6", c.Timeout)
+	s.http4 = newConnectivityClient("tcp4", c.Timeout)
+	s.http6 = newConnectivityClient("tcp6", c.Timeout)
 
 	// init log level
 	if l, err := log.ParseLevel(c.LogLevel); err != nil {
@@ -82,7 +82,7 @@ func New(c *config.Config) *Service {
 		notifierStatus = strings.Title(c.Notify.Provider)
 	}
 	fmt.Printf("Log level: %s, Concurrent: %d, DDNS: %s, Notifier: %s, IPv6: %t\n", c.LogLevel, c.Concurrent,
-		ddnsStatus, notifierStatus, c.Ipv6)
+		ddnsStatus, notifierStatus, c.IPv6)
 
 	nodes := s.buildNodes(isNotify, isDDNS)
 	if len(nodes) == 0 {
@@ -184,11 +184,11 @@ func (s *Service) Run() {
 		return
 	}
 
-	if s.conf.Ipv6 && s.checkIpv6() {
-		s.isIpv6 = true
+	if s.conf.IPv6 && s.checkIpv6() {
+		s.hasIPv6 = true
 	} else {
-		s.isIpv6 = false
+		s.hasIPv6 = false
 	}
 
-	s.changeNodeIps(s.getBlockNodes())
+	s.renew(s.blockedNodes())
 }

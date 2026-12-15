@@ -16,14 +16,14 @@ import (
 
 func (s *Service) buildNodes(isNotify bool, isDDNS bool) []*node.Node {
 	// init notifier
-	var notifier notify.Notify
+	var notifier notify.Sender
 	if isNotify {
 		switch s.conf.Notify.Provider {
 		case "pushplus":
 			notifier = &pushplus.PushPlus{Token: s.conf.Notify.Config["pushplus_token"]}
 		case "telegram":
 			notifier = &telegram.Telegram{
-				ApiHost: s.conf.Notify.Config["telegram_apihost"],
+				APIHost: s.conf.Notify.Config["telegram_apihost"],
 				ChatID:  s.conf.Notify.Config["telegram_chatid"],
 				Token:   s.conf.Notify.Config["telegram_token"],
 			}
@@ -31,7 +31,7 @@ func (s *Service) buildNodes(isNotify bool, isDDNS bool) []*node.Node {
 	}
 
 	// init ddnsCli
-	var ddnsCli ddns.Client
+	var ddnsCli ddns.Provider
 	if isDDNS {
 		var err error
 		switch s.conf.DDNS.Provider {
@@ -47,8 +47,8 @@ func (s *Service) buildNodes(isNotify bool, isDDNS bool) []*node.Node {
 	}
 
 	var nodes []*node.Node
-	for i := range s.conf.Nodes {
-		cn := s.conf.Nodes[i]
+	for i := range s.conf.Instances {
+		cn := s.conf.Instances[i]
 		svc := s.clientFor(cn.Region, cn.AccessKeyID, cn.SecretAccessKey)
 		newNodes := node.New(s.ctx, cn, svc)
 		for ii := range newNodes {
