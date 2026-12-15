@@ -5,8 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/spf13/viper"
-
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 )
 
@@ -18,12 +16,7 @@ func TestExampleConfigIsAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v := viper.New()
-	v.SetConfigFile(path)
-	if err := v.ReadInConfig(); err != nil {
-		t.Fatal(err)
-	}
-	c, err := (&Source{v: v}).Decode()
+	c, err := (&Source{path: path}).Decode()
 	if err != nil {
 		t.Fatalf("the shipped example config is refused: %v", err)
 	}

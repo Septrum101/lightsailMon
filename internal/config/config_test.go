@@ -5,22 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
-
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 )
 
 func decode(t *testing.T, yaml string) *Config {
 	t.Helper()
 
-	v := viper.New()
-	v.SetConfigType("yml")
-	if err := v.ReadConfig(strings.NewReader(yaml)); err != nil {
-		t.Fatal(err)
-	}
-
 	var c Config
-	if err := v.Unmarshal(&c); err != nil {
+	if err := Unmarshal([]byte(yaml), &c); err != nil {
 		t.Fatal(err)
 	}
 	return &c
@@ -54,13 +46,37 @@ Nodes:
 	if a.Name != "a" || a.Domain != "v4.example.com" || a.IPv6Domain != "v6.example.com" {
 		t.Errorf("instance a = %+v, want its name and both domains", a)
 	}
-	if !slices.Equal(a.Network, []string{"tcp4", "tcp6"}) {
+	if !slices.Equal(a.Network, Network{"tcp4", "tcp6"}) {
 		t.Errorf("instance a: Network = %v, want [tcp4 tcp6]", a.Network)
 	}
 	// Network and Ipv6Domain are optional; omitted ones stay empty.
 	b := c.Instances[1]
 	if len(b.Network) != 0 || b.IPv6Domain != "" {
 		t.Errorf("instance b: Network = %v, Ipv6Domain = %q, want neither", b.Network, b.IPv6Domain)
+	}
+}
+
+// TestUnmarshalMatchesAKeyWhateverItsCase covers how the file has always
+// been read: the case of a key made no difference.
+func TestUnmarshalMatchesAKeyWhateverItsCase(t *testing.T) {
+	c := decode(t, `
+LOGLEVEL: warn
+internal: 300
+NODES:
+  - INSTANCENAME: a
+    Ipv6Domain: v6.example.com
+    network: [tcp4, tcp6]
+`)
+
+	if c.LogLevel != "warn" || c.Interval != 300 {
+		t.Errorf("LogLevel = %q, Internal = %d; want warn and 300", c.LogLevel, c.Interval)
+	}
+	if len(c.Instances) != 1 {
+		t.Fatalf("got %d instances, want 1", len(c.Instances))
+	}
+	a := c.Instances[0]
+	if a.Name != "a" || a.IPv6Domain != "v6.example.com" || !slices.Equal(a.Network, Network{"tcp4", "tcp6"}) {
+		t.Errorf("instance = %+v, want its name, IPv6 domain and network", a)
 	}
 }
 
@@ -89,6 +105,43 @@ Notify:
 	}
 }
 
+// TestUnmarshalReadsASettingAsText covers a setting written as a number, as
+// a Telegram chat id usually is, under a key in upper case.
+func TestUnmarshalReadsASettingAsText(t *testing.T) {
+	c := decode(t, `
+Notify:
+  Provider: telegram
+  Config:
+    TELEGRAM_CHATID: -100
+    TELEGRAM_APIHOST: api.telegram.org
+`)
+
+	if got := c.Notify.Config["telegram_chatid"]; got != "-100" {
+		t.Errorf("TELEGRAM_CHATID = %q, want -100 as text", got)
+	}
+	if got := c.Notify.Config["telegram_apihost"]; got != "api.telegram.org" {
+		t.Errorf("TELEGRAM_APIHOST = %q", got)
+	}
+}
+
+func TestUnmarshalRefusesASettingThatIsNotASingleValue(t *testing.T) {
+	var c Config
+	err := Unmarshal([]byte("Notify:\n  Config:\n    TELEGRAM_CHATID:\n      a: b\n"), &c)
+	if err == nil || !strings.Contains(err.Error(), "telegram_chatid") {
+		t.Fatalf("got %v, want an error that names the setting", err)
+	}
+}
+
+// TestUnmarshalAcceptsNetworkAsOneValue covers the way the README of earlier
+// versions spelled a single family: Network: tcp4.
+func TestUnmarshalAcceptsNetworkAsOneValue(t *testing.T) {
+	c := decode(t, "Nodes:\n  - InstanceName: a\n    Network: tcp6\n")
+
+	if got := c.Instances[0].Network; !slices.Equal(got, Network{"tcp6"}) {
+		t.Errorf("Network = %v, want [tcp6]", got)
+	}
+}
+
 func TestFamilies(t *testing.T) {
 	cases := []struct {
 		name string
@@ -96,10 +149,10 @@ func TestFamilies(t *testing.T) {
 		want []ipfamily.Family
 	}{
 		{"defaults to tcp4", Instance{}, []ipfamily.Family{ipfamily.IPv4}},
-		{"as listed", Instance{Network: []string{"tcp6"}}, []ipfamily.Family{ipfamily.IPv6}},
-		{"both", Instance{Network: []string{"tcp4", "tcp6"}}, []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6}},
+		{"as listed", Instance{Network: Network{"tcp6"}}, []ipfamily.Family{ipfamily.IPv6}},
+		{"both", Instance{Network: Network{"tcp4", "tcp6"}}, []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6}},
 		{"an IPv6 domain adds tcp6", Instance{IPv6Domain: "v6.example.com"}, []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6}},
-		{"an IPv6 domain with tcp6 listed", Instance{Network: []string{"tcp4", "tcp6"}, IPv6Domain: "v6.example.com"}, []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6}},
+		{"an IPv6 domain with tcp6 listed", Instance{Network: Network{"tcp4", "tcp6"}, IPv6Domain: "v6.example.com"}, []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6}},
 	}
 	for _, c := range cases {
 		got, err := c.inst.Families()
@@ -118,8 +171,8 @@ func TestFamiliesRejectsBadNetworks(t *testing.T) {
 		name string
 		inst Instance
 	}{
-		{"unknown network", Instance{Name: "a", Network: []string{"tcp5"}}},
-		{"listed twice", Instance{Name: "a", Network: []string{"tcp4", "tcp4"}}},
+		{"unknown network", Instance{Name: "a", Network: Network{"tcp5"}}},
+		{"listed twice", Instance{Name: "a", Network: Network{"tcp4", "tcp4"}}},
 	}
 	for _, c := range cases {
 		if _, err := c.inst.Families(); err == nil {

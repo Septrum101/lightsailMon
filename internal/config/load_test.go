@@ -3,10 +3,9 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/spf13/viper"
 )
 
 // fileSource returns a source over a config file written from yaml, and the
@@ -18,13 +17,7 @@ func fileSource(t *testing.T, yaml string) (*Source, string) {
 	if err := os.WriteFile(path, []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	v := viper.New()
-	v.SetConfigFile(path)
-	if err := v.ReadInConfig(); err != nil {
-		t.Fatal(err)
-	}
-	return &Source{v: v, path: path}, path
+	return &Source{path: path}, path
 }
 
 // watchOnChange starts watching with a short settle and returns the channel
@@ -49,6 +42,39 @@ func write(t *testing.T, path, yaml string) {
 	}
 }
 
+// TestLoadTakesTheFirstDirThatHasTheFile covers the search: the first of the
+// dirs with config.yml wins, and without one the error says where it looked.
+func TestLoadTakesTheFirstDirThatHasTheFile(t *testing.T) {
+	empty, has := t.TempDir(), t.TempDir()
+
+	src, err := load([]string{empty, has})
+	if err == nil {
+		t.Fatalf("found %q where there is no %s", src.path, configFile)
+	}
+	for _, want := range []string{configFile, empty, has} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not name %q: %v", want, err)
+		}
+	}
+
+	file := filepath.Join(has, configFile)
+	write(t, file, validConfig)
+	src, err = load([]string{empty, has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.path != file {
+		t.Fatalf("loaded %q, want the first dir with the file: %q", src.path, file)
+	}
+	cfg, err := src.Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Interval != 300 || cfg.Instances[0].Name != "a" {
+		t.Errorf("loaded interval %d and instance %q", cfg.Interval, cfg.Instances[0].Name)
+	}
+}
+
 func TestDecodeDropsKeysRemovedFromTheFile(t *testing.T) {
 	src, path := fileSource(t, "Ipv6: true\nDDNS:\n  Enable: true\n  Provider: cloudflare\n"+validConfig+"    Ipv6Domain: v6.example.com\n")
 
@@ -62,9 +88,6 @@ func TestDecodeDropsKeysRemovedFromTheFile(t *testing.T) {
 
 	// Removing keys from the file used to leave their old values in place.
 	write(t, path, validConfig)
-	if err := src.v.ReadInConfig(); err != nil {
-		t.Fatal(err)
-	}
 	after, err := src.Decode()
 	if err != nil {
 		t.Fatal(err)
@@ -154,9 +177,7 @@ func TestOnChangeFollowsAReplacedFile(t *testing.T) {
 }
 
 func TestOnChangeWithoutTheFileIsAnError(t *testing.T) {
-	v := viper.New()
-	v.SetConfigType("yml")
-	src := &Source{v: v, path: filepath.Join(t.TempDir(), "missing.yml")}
+	src := &Source{path: filepath.Join(t.TempDir(), "missing.yml")}
 
 	err := src.OnChange(time.Second, func() {})
 	if err == nil {
