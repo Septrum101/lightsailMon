@@ -29,7 +29,7 @@ release/            # config templates (real config stays local, git-ignored)
 ## How to use
 refer:  [config.example.yml](release/config.example.yml)
 ```yml
-LogLevel: warning # Log level: debug, info, warn, error, fatal, panic
+LogLevel: warn # Log level: debug, info, warn, error
 Internal: 300 # Time to check the node connection (unit: second)
 Timeout: 15 # Timeout for the tcp request (unit: second)
 Concurrent: 20 # Max concurrent on nodes check
@@ -105,7 +105,7 @@ One `Nodes` entry is one instance. What is watched, and what happens when it is 
 |---|---|---|
 | IPv4-only | the IPv4 is rotated | switched to dual-stack first, then the IPv6 is rotated |
 | dual-stack | the IPv4 is rotated | the IPv6 is rotated |
-| IPv6-only | an error is logged, nothing is changed | watched and kept in DNS, the IPv6 is **not** rotated |
+| IPv6-only | a warning is logged every cycle, nothing is changed | watched and kept in DNS, the IPv6 is **not** rotated |
 
 - `Network` lists the families to watch and defaults to `[tcp4]`.
 - `Domain` names the A record of the IPv4 address. `Ipv6Domain` names the AAAA record of the IPv6 address, defaults to `Domain`, and turns the `tcp6` watch on when set.

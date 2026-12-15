@@ -1,7 +1,6 @@
 package monitor
 
 import (
-	"fmt"
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
@@ -24,16 +23,19 @@ func (s *Service) blockedNodes(hasIPv6 bool) []*node.Node {
 				s.wg.Done()
 			}()
 
-			// Nothing can be said about a tcp6 node from a host without IPv6.
+			// Nothing can be said about a tcp6 node from a host without IPv6;
+			// the cycle said so once for all of them.
 			if n.Family == ipfamily.IPv6 && !hasIPv6 {
-				n.Logger.Error("Host's ipv6 network is not supported")
 				return
 			}
 
 			// self-heal: a node whose boot-time resolution failed is retried
 			// each cycle so it can be probed and synced without a restart.
 			if err := n.Resolve(); err != nil {
-				n.Logger.Error(fmt.Sprintf("retry resolve instance IP: %v", err))
+				// Logged here and nowhere else: without an address there is
+				// nothing to sync or to probe.
+				n.Logger.Warn("could not resolve the address, retrying next cycle", "err", err)
+				return
 			}
 
 			// Sync the DNS record alongside the probe; counted before launch so
@@ -42,7 +44,7 @@ func (s *Service) blockedNodes(hasIPv6 bool) []*node.Node {
 			go func() {
 				defer s.wg.Done()
 				if err := n.SyncDNS(); err != nil {
-					n.Logger.Error(fmt.Sprintf("Failed to update domain IP: %v", err))
+					n.Logger.Error("DNS sync failed", "err", err)
 				}
 			}()
 

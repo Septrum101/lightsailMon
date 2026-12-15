@@ -55,7 +55,7 @@ func (s *Service) buildNodes() ([]*node.Node, error) {
 			n := node.New(s.ctx, inst, f, ci.DomainOf(f), ci.Port, opt)
 			s.client[n] = client
 			if err := n.Resolve(); err != nil {
-				n.Logger.Error(fmt.Sprintf("failed to resolve the instance address: %v", err))
+				n.Logger.Warn("could not resolve the address, retrying next cycle", "err", err)
 			}
 			nodes = append(nodes, n)
 		}

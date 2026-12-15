@@ -2,7 +2,6 @@ package node
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/Septrum101/lightsailMon/internal/lightsail"
 )
@@ -29,7 +28,7 @@ func (n *Node) Resolve() error {
 // syncs DNS and tells the user. A node whose address is not rotated (see
 // lightsail.ErrNotRotatable) is only told about.
 func (n *Node) Renew() {
-	n.Logger.Warn("Change node IP")
+	n.Logger.Warn("rotating the address", "from", n.Address())
 
 	cause := n.rotateUntilReachable()
 	if n.ctx.Err() != nil {
@@ -39,7 +38,7 @@ func (n *Node) Renew() {
 
 	// The address may have changed even when the node is still unreachable.
 	if err := n.SyncDNS(); err != nil {
-		n.Logger.Error(fmt.Sprintf("Sync DNS after renew: %v", err))
+		n.Logger.Error("DNS sync failed", "err", err)
 	}
 
 	var err error
@@ -52,7 +51,7 @@ func (n *Node) Renew() {
 		err = n.notifyRenewFailed()
 	}
 	if err != nil {
-		n.Logger.Error(err.Error())
+		n.Logger.Error("notification failed", "err", err)
 	}
 }
 
@@ -66,21 +65,23 @@ func (n *Node) rotateUntilReachable() error {
 			return n.ctx.Err()
 		}
 		if errors.Is(err, lightsail.ErrNotRotatable) {
-			n.Logger.Error(err.Error())
+			n.Logger.Error("address not rotated", "reason", err)
 			return err
 		}
 		if err != nil {
 			// Without a new address there is nothing to probe: rotate again.
-			n.Logger.Error(err.Error())
+			n.Logger.Error("rotation failed", "attempt", attempt, "attempts", renewAttempts, "err", err)
 			continue
 		}
 
-		if _, err := n.probe(); err != nil {
-			n.Logger.Error(fmt.Sprintf("Renew post check: %v, attempt %d/%d", err, attempt, renewAttempts))
+		delay, err := n.probe()
+		if err != nil {
+			n.Logger.Error("still unreachable after rotating", "attempt", attempt, "attempts", renewAttempts, "err", err)
 			continue
 		}
-		n.Logger.Info("Renew post check: success")
+		n.Logger.Info("reachable after rotation", "attempt", attempt, "ms", delay)
 		return nil
 	}
+	n.Logger.Error("still unreachable, giving up", "attempts", renewAttempts)
 	return errStillBlocked
 }

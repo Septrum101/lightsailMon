@@ -1,12 +1,10 @@
 package monitor
 
 import (
-	"fmt"
+	"log/slog"
 	"os"
 	"sync"
 	"time"
-
-	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/config"
 )
@@ -31,10 +29,10 @@ func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
 	// to close it.
 	var mu sync.Mutex
 	err = src.OnChange(reloadSettle, func() {
-		slog.Info("Config file changed, reloading")
+		slog.Info("config file changed, reloading")
 		next, err := reload(src)
 		if err != nil {
-			slog.Error(fmt.Sprintf("keeping the previous config: %v", err))
+			slog.Error("config reload failed, keeping the previous config", "err", err)
 			return
 		}
 
@@ -46,13 +44,14 @@ func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
 		mu.Unlock()
 
 		if err := next.Start(); err != nil {
-			slog.Error(err.Error())
+			// The previous service is closed by now.
+			slog.Error("the reloaded service failed to start, monitoring is stopped", "err", err)
 			next.Close()
 		}
 	})
 	if err != nil {
 		// Monitoring goes on; only the reload is missing.
-		slog.Error(fmt.Sprintf("the config file is not watched, changes need a restart: %v", err))
+		slog.Error("the config file is not watched, changes need a restart", "err", err)
 	}
 
 	<-stop

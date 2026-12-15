@@ -15,7 +15,7 @@ func (n *Node) notifyRenewed() error {
 	ip := n.Address()
 	// Only notify when the IP actually changed from the last known value.
 	if n.lastIP != "" && ip == n.lastIP {
-		n.Logger.Debug("IP unchanged, skip success notification")
+		n.Logger.Debug("address unchanged, notification skipped")
 		return nil
 	}
 
@@ -23,8 +23,6 @@ func (n *Node) notifyRenewed() error {
 		return err
 	}
 	n.lastIP = ip
-
-	n.Logger.Info("Push message success")
 	return nil
 }
 
@@ -48,20 +46,18 @@ func (n *Node) notifyFailure(content string) error {
 	}
 
 	if !n.lastFailNotify.IsZero() && time.Since(n.lastFailNotify) < failureNotifyCooldown {
-		n.Logger.Debug("Failure notification in cooldown, skip")
+		n.Logger.Debug("failure notification in cooldown, skipped")
 		return nil
 	}
 	n.lastFailNotify = time.Now()
-
-	if err := n.notify(content); err != nil {
-		return err
-	}
-
-	n.Logger.Info("Push message success")
-	return nil
+	return n.notify(content)
 }
 
 // notify sends content under the node's title.
 func (n *Node) notify(content string) error {
-	return n.notifier.Send(n.ctx, fmt.Sprintf("%s(%s)", n.domain, n.Family), content)
+	if err := n.notifier.Send(n.ctx, fmt.Sprintf("%s(%s)", n.domain, n.Family), content); err != nil {
+		return err
+	}
+	n.Logger.Info("notification sent", "content", content)
+	return nil
 }

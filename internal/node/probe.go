@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"strconv"
 	"time"
@@ -54,16 +53,22 @@ func (n *Node) probe() (int64, error) {
 // IsBlocked reports whether the node is unreachable (its IP is likely blocked).
 func (n *Node) IsBlocked() bool {
 	delay, err := n.probe()
-	if err != nil {
-		blocked := false
-		if pathErr, ok := errors.AsType[*net.OpError](err); ok && pathErr.Addr != nil {
-			blocked = true
-		}
-		n.Logger.Error(fmt.Sprintf("after %d attempts, last error: %s (blocked=%t)", probeAttempts, err, blocked))
-		return blocked
+	if err == nil {
+		n.Logger.Info("reachable", "ms", delay)
+		return false
+	}
+	// A cancelled probe says nothing about the node.
+	if n.ctx.Err() != nil {
+		return false
 	}
 
-	n.Logger.Info(fmt.Sprintf("Tcping: %d ms", delay))
+	// A dial that failed with an address says nothing answered, so the
+	// address is likely blocked. Any other failure does not.
+	if pathErr, ok := errors.AsType[*net.OpError](err); ok && pathErr.Addr != nil {
+		n.Logger.Warn("unreachable", "attempts", probeAttempts, "err", err)
+		return true
+	}
+	n.Logger.Error("probe failed", "attempts", probeAttempts, "err", err)
 	return false
 }
 

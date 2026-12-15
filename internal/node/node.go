@@ -4,10 +4,8 @@ package node
 
 import (
 	"context"
-	"fmt"
-	"time"
-
 	"log/slog"
+	"time"
 
 	"github.com/Septrum101/lightsailMon/internal/ddns"
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
@@ -71,8 +69,13 @@ func New(ctx context.Context, inst Instance, family ipfamily.Family, domain stri
 		opt.ProbeTimeout = defaultProbeTimeout
 	}
 	return &Node{
-		Family:   family,
-		Logger:   slog.Default().With("domain", fmt.Sprintf("%s(%s)", domain, family)),
+		Family: family,
+		Logger: slog.Default().With(
+			"instance", inst.Name(),
+			"region", inst.Region(),
+			"network", family,
+			"domain", domain,
+		),
 		instance: inst,
 		port:     port,
 		domain:   domain,

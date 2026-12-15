@@ -5,13 +5,14 @@ package monitor
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/go-resty/resty/v2"
 	"github.com/robfig/cron/v3"
-	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/config"
 	"github.com/Septrum101/lightsailMon/internal/httpclient"
@@ -90,8 +91,13 @@ func New(cfg *config.Config) (*Service, error) {
 	if cfg.Notify.Enabled() {
 		notifier = cfg.Notify.Provider
 	}
-	fmt.Printf("Log level: %s, Concurrent: %d, DDNS: %s, Notifier: %s, IPv6: %t\n", cfg.LogLevel, cfg.Concurrent,
-		ddns, notifier, cfg.IPv6)
+	slog.Info("settings",
+		"log_level", cfg.LogLevel,
+		"concurrent", cfg.Concurrent,
+		"ddns", ddns,
+		"notifier", notifier,
+		"ipv6", cfg.IPv6,
+	)
 
 	nodes, err := s.buildNodes()
 	if err != nil {
@@ -104,7 +110,6 @@ func New(cfg *config.Config) (*Service, error) {
 
 // Start runs the first check right away, then one every Interval.
 func (s *Service) Start() error {
-	slog.Info("Initial connection test..")
 	s.Check()
 
 	// cron check
@@ -114,13 +119,11 @@ func (s *Service) Start() error {
 	}
 
 	s.cron.Start()
-	slog.Warn(config.AppName + " Started")
+	slog.Info("started", "nodes", len(s.nodes), "interval", time.Duration(s.cfg.Interval)*time.Second)
 	return nil
 }
 
 func (s *Service) Close() {
-	slog.Info(config.AppName + " Closing..")
-
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -128,6 +131,8 @@ func (s *Service) Close() {
 	}
 	s.closed = true
 	s.mu.Unlock()
+	slog.Info("stopping")
+
 	s.cancel()
 
 	entry := s.cron.Entries()
@@ -145,7 +150,7 @@ func (s *Service) Close() {
 	select {
 	case <-done:
 	case <-time.After(shutdownTimeout):
-		slog.Warn(config.AppName + " timeout waiting for in-flight tasks to stop")
+		slog.Warn("gave up waiting for in-flight tasks", "timeout", shutdownTimeout)
 	}
 }
 
@@ -173,7 +178,26 @@ func (s *Service) Check() {
 	if !s.hostOnline(ipfamily.IPv4) {
 		return
 	}
-	hasIPv6 := s.cfg.IPv6 && s.hostOnline(ipfamily.IPv6)
+
+	hasIPv6 := false
+	if s.cfg.IPv6 {
+		hasIPv6 = s.hostOnline(ipfamily.IPv6)
+	}
+	if s.watchesIPv6() && !hasIPv6 {
+		// Said once per cycle, not once per node: it goes for all of them.
+		reason := "this host has no IPv6 connectivity"
+		if !s.cfg.IPv6 {
+			reason = "Ipv6 is off in the config"
+		}
+		slog.Warn("tcp6 checks skipped", "reason", reason)
+	}
 
 	s.renew(s.blockedNodes(hasIPv6))
+}
+
+// watchesIPv6 reports whether any node is checked over tcp6.
+func (s *Service) watchesIPv6() bool {
+	return slices.ContainsFunc(s.nodes, func(n *node.Node) bool {
+		return n.Family == ipfamily.IPv6
+	})
 }

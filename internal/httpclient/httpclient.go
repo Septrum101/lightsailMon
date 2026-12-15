@@ -5,12 +5,13 @@ package httpclient
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/go-resty/resty/v2"
-	"log/slog"
 )
 
 // Options tunes New.
@@ -47,10 +48,20 @@ func New(opt Options) *resty.Client {
 			if resp == nil || resp.Request == nil {
 				return
 			}
+			req := resp.Request
 			if err == nil {
 				err = fmt.Errorf("status %d", resp.StatusCode())
 			}
-			slog.Debug(fmt.Sprintf("[http] %s %s: attempt %d failed: %v", resp.Request.Method, resp.Request.URL, resp.Request.Attempt, err))
+			// The host only, not the whole URL: a path can carry a secret,
+			// as a Telegram bot token does.
+			var host string
+			if u, err := url.Parse(req.URL); err == nil {
+				host = u.Host
+			}
+			slog.Debug("http request failed",
+				"method", req.Method, "host", host,
+				"attempt", req.Attempt, "attempts", opt.Retries+1,
+				"err", err)
 		})
 
 	if opt.Network != "" {

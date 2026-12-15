@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-resty/resty/v2"
-	"log/slog"
 )
 
 // Google implements ddns.Provider for the Google Domains dynamic DNS API.
@@ -36,7 +36,7 @@ func New(c map[string]string) (*Google, error) {
 // as an address already pushed for the name needs no request.
 func (g *Google) Sync(ctx context.Context, recordType, name, ip string) error {
 	if ip == "" {
-		return errors.New("IP address is nil")
+		return errors.New("empty IP address")
 	}
 
 	key := recordType + " " + name
@@ -68,8 +68,8 @@ func (g *Google) push(ctx context.Context, ip, name string) error {
 	}
 	respStr := resp.String()
 	if !strings.Contains(respStr, "good") && !strings.Contains(respStr, "nochg") {
-		return fmt.Errorf("[%s] update record failure, Error: %s", name, respStr)
+		return fmt.Errorf("update record: %s", respStr)
 	}
-	slog.Info(fmt.Sprintf("[%s] update record success, IP: %s", name, ip))
+	slog.Info("DNS record is up to date", "domain", name, "ip", ip)
 	return nil
 }

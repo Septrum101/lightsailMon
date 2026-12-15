@@ -24,15 +24,15 @@ func (s *Service) renew(blocked []*node.Node) {
 		return
 	}
 
-	clients := map[staticIPClient]bool{}
+	clients := map[staticIPClient]string{}
 	for _, n := range blocked {
 		if n.Family == ipfamily.IPv4 {
-			clients[s.client[n]] = true
+			clients[s.client[n]] = n.Instance().Region()
 		}
 	}
-	for client := range clients {
+	for client, region := range clients {
 		if err := client.AllocateManagedStaticIP(s.ctx); err != nil {
-			slog.Error(err.Error())
+			slog.Error("static IP allocation failed", "region", region, "err", err)
 		}
 	}
 
@@ -57,9 +57,9 @@ func (s *Service) renew(blocked []*node.Node) {
 	s.wg.Wait()
 
 	// release static IPs
-	for client := range clients {
+	for client, region := range clients {
 		if err := client.ReleaseManagedStaticIP(s.ctx); err != nil {
-			slog.Error(err.Error())
+			slog.Error("static IP release failed", "region", region, "err", err)
 		}
 	}
 }

@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lightsail/types"
-	"log/slog"
 
 	"github.com/Septrum101/lightsailMon/internal/backoff"
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
@@ -53,7 +53,7 @@ func NewInstance(client *Client, name, region string) *Instance {
 		client: client,
 		name:   name,
 		region: region,
-		logger: slog.Default().With("instance", name),
+		logger: slog.Default().With("instance", name, "region", region),
 	}
 }
 
@@ -183,19 +183,19 @@ func (i *Instance) rotateIPv4(ctx context.Context) error {
 	i.client.staticIPMu.Lock()
 	defer i.client.staticIPMu.Unlock()
 
-	i.logger.Debug("Attach static IP")
+	i.logger.Debug("attach static IP")
 	if err := i.client.attachStaticIP(ctx, i.name, managedStaticIP); err != nil {
 		// Logged, not returned: the request may still have gone through,
 		// and the check after the rotation tells whether it worked.
-		i.logger.Error(err.Error())
+		i.logger.Error("attaching the static IP failed", "err", err)
 	}
 	if !backoff.Sleep(ctx, rotationWait) {
 		return ctx.Err()
 	}
 
-	i.logger.Debug("Detach static IP")
+	i.logger.Debug("detach static IP")
 	if err := i.client.detachStaticIP(ctx, managedStaticIP); err != nil {
-		i.logger.Error(err.Error())
+		i.logger.Error("detaching the static IP failed", "err", err)
 	}
 	return nil
 }
@@ -203,17 +203,17 @@ func (i *Instance) rotateIPv4(ctx context.Context) error {
 // rotateIPv6 swaps the instance's IPv6 for a new one: dual-stack switched
 // off and on again assigns a new address.
 func (i *Instance) rotateIPv6(ctx context.Context) error {
-	i.logger.Debug("Switch to IPv4-only")
+	i.logger.Debug("switch to IPv4-only")
 	if err := i.client.setIPAddressType(ctx, i.name, types.IpAddressTypeIpv4); err != nil {
-		i.logger.Error(err.Error())
+		i.logger.Error("switching to IPv4-only failed", "err", err)
 	}
 	if !backoff.Sleep(ctx, rotationWait) {
 		return ctx.Err()
 	}
 
-	i.logger.Debug("Switch back to dual-stack")
+	i.logger.Debug("switch back to dual-stack")
 	if err := i.client.setIPAddressType(ctx, i.name, types.IpAddressTypeDualstack); err != nil {
-		i.logger.Error(err.Error())
+		i.logger.Error("switching back to dual-stack failed", "err", err)
 	}
 	return nil
 }
@@ -221,7 +221,7 @@ func (i *Instance) rotateIPv6(ctx context.Context) error {
 // enableDualStack switches an IPv4-only instance to dual-stack, which gets
 // it an IPv6 address.
 func (i *Instance) enableDualStack(ctx context.Context) error {
-	i.logger.Debug("Enable dual-stack network")
+	i.logger.Debug("enable dual-stack")
 	return i.client.setIPAddressType(ctx, i.name, types.IpAddressTypeDualstack)
 }
 

@@ -49,7 +49,7 @@ func (cf *Cloudflare) Sync(ctx context.Context, recordType, name, ip string) err
 	defer cancel()
 
 	if ip == "" {
-		return errors.New("IP address is nil")
+		return errors.New("empty IP address")
 	}
 
 	zoneID, err := cf.zoneID(ctx, name)
@@ -72,7 +72,7 @@ func (cf *Cloudflare) Sync(ctx context.Context, recordType, name, ip string) err
 			Content: ip,
 		})
 		if err != nil {
-			return fmt.Errorf("create record failure, Error: %s", err)
+			return fmt.Errorf("create record: %w", err)
 		}
 		return nil
 	}
@@ -89,7 +89,7 @@ func (cf *Cloudflare) Sync(ctx context.Context, recordType, name, ip string) err
 			Content: ip,
 		})
 		if err != nil {
-			return fmt.Errorf("update record failure, Error: %s", err)
+			return fmt.Errorf("update record: %w", err)
 		}
 	}
 	return nil

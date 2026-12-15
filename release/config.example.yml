@@ -1,4 +1,4 @@
-LogLevel: warning # Log level: debug, info, warn, error, fatal, panic
+LogLevel: warn # Log level: debug, info, warn, error
 Internal: 300 # Time to check the node connection (unit: second)
 Timeout: 15 # Timeout for the tcp request (unit: second)
 Concurrent: 20 # Max concurrent on nodes check
