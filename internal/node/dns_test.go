@@ -9,14 +9,14 @@ import (
 
 var errWrite = errors.New("ddns write failed")
 
-// fakeDdns fails the first fail writes with errWrite and records every call.
+// fakeDdns fails the first fail syncs with errWrite and records every call.
 type fakeDdns struct {
 	fail   int
 	calls  int
 	onCall func()
 }
 
-func (f *fakeDdns) AddUpdateDomainRecords(_ string, _ string, _ string) error {
+func (f *fakeDdns) Sync(_ context.Context, _ string, _ string, _ string) error {
 	f.calls++
 	if f.onCall != nil {
 		f.onCall()
@@ -25,10 +25,6 @@ func (f *fakeDdns) AddUpdateDomainRecords(_ string, _ string, _ string) error {
 		return errWrite
 	}
 	return nil
-}
-
-func (f *fakeDdns) GetDomainRecords(_ string, _ string) (map[string]bool, error) {
-	return nil, nil
 }
 
 func TestUpdateDomainRetriesFailedWrite(t *testing.T) {
@@ -41,7 +37,7 @@ func TestUpdateDomainRetriesFailedWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ddns.calls != 2 {
-		t.Fatalf("expected 2 writes, got %d", ddns.calls)
+		t.Fatalf("expected 2 syncs, got %d", ddns.calls)
 	}
 	// The retry only comes after the jittered base delay.
 	if waited := time.Since(start); waited < ddnsBaseDelay/2 {
@@ -66,7 +62,7 @@ func TestUpdateDomainStopsRetryingWhenCancelled(t *testing.T) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 	if ddns.calls != 2 {
-		t.Fatalf("expected the retries to stop after 2 writes, got %d", ddns.calls)
+		t.Fatalf("expected the retries to stop after 2 syncs, got %d", ddns.calls)
 	}
 }
 

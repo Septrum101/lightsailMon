@@ -1,111 +1,75 @@
 package google
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-resty/resty/v2"
 	log "github.com/sirupsen/logrus"
 )
 
+// Google implements ddns.Provider for the Google Domains dynamic DNS API.
+type Google struct {
+	client *resty.Client
+
+	mu   sync.Mutex
+	last map[string]string // "A example.com" -> the last address pushed
+}
+
 // apiTimeout bounds each Google Domains API request.
 const apiTimeout = 10 * time.Second
 
-type Google struct {
-	username string
-	password string
-	lastIpv4 string
-	lastIpv6 string
-	client   *resty.Client
-}
-
 func New(c map[string]string) (*Google, error) {
-	g := &Google{
-		username: c[strings.ToLower("GOOGLEDOMAIN_USERNAME")],
-		password: c[strings.ToLower("GOOGLEDOMAIN_PASSWORD")],
-	}
-
-	cli := resty.New()
-	cli.SetBasicAuth(g.username, g.password).SetBaseURL("https://domains.google.com").SetTimeout(apiTimeout)
-	g.client = cli
-
-	return g, nil
+	client := resty.New().
+		SetBasicAuth(c["googledomain_username"], c["googledomain_password"]).
+		SetBaseURL("https://domains.google.com").
+		SetTimeout(apiTimeout)
+	return &Google{client: client, last: map[string]string{}}, nil
 }
 
-func (g *Google) AddUpdateDomainRecords(network string, domain string, ipAddr string) error {
-	switch network {
-	case "tcp4":
-		return g.addUpdateDomainRecords("A", domain, ipAddr)
-	case "tcp6":
-		return g.addUpdateDomainRecords("AAAA", domain, ipAddr)
-	default:
-		return errors.New("not support network")
-	}
-}
-
-func (g *Google) addUpdateDomainRecords(recordType string, domain string, ipAddr string) error {
-	if ipAddr == "" {
+// Sync pushes ip for the name. The API picks the A or AAAA record from the
+// address itself; recordType only tells which last address to compare with,
+// as an address already pushed for the name needs no request.
+func (g *Google) Sync(ctx context.Context, recordType, name, ip string) error {
+	if ip == "" {
 		return errors.New("IP address is nil")
 	}
 
-	switch recordType {
-	case "A":
-		if g.lastIpv4 == ipAddr {
-			// The record already resolves to this address.
-			return nil
-		}
-
-		if err := g.doRequest(ipAddr, domain); err != nil {
-			return err
-		}
-		g.lastIpv4 = ipAddr
-	case "AAAA":
-		if g.lastIpv6 == ipAddr {
-			// The record already resolves to this address.
-			return nil
-		}
-
-		if err := g.doRequest(ipAddr, domain); err != nil {
-			return err
-		}
-		g.lastIpv6 = ipAddr
+	key := recordType + " " + name
+	g.mu.Lock()
+	unchanged := g.last[key] == ip
+	g.mu.Unlock()
+	if unchanged {
+		// The record already resolves to this address.
+		return nil
 	}
+
+	if err := g.push(ctx, ip, name); err != nil {
+		return err
+	}
+
+	g.mu.Lock()
+	g.last[key] = ip
+	g.mu.Unlock()
 	return nil
 }
 
-func (g *Google) doRequest(ipAddr string, domain string) error {
-	resp, err := g.client.R().SetQueryParams(map[string]string{
-		"myip":     ipAddr,
-		"hostname": domain,
+func (g *Google) push(ctx context.Context, ip, name string) error {
+	resp, err := g.client.R().SetContext(ctx).SetQueryParams(map[string]string{
+		"myip":     ip,
+		"hostname": name,
 	}).Get("/nic/update")
 	if err != nil {
 		return err
 	}
 	respStr := resp.String()
-	if strings.Contains(respStr, "good") || strings.Contains(respStr, "nochg") {
-		log.Printf("[%s] update record success, IP: %s", domain, ipAddr)
-	} else {
-		return fmt.Errorf("[%s] update record failure, Error: %s", domain, respStr)
+	if !strings.Contains(respStr, "good") && !strings.Contains(respStr, "nochg") {
+		return fmt.Errorf("[%s] update record failure, Error: %s", name, respStr)
 	}
+	log.Printf("[%s] update record success, IP: %s", name, ip)
 	return nil
-}
-
-// GetDomainRecords returns the last known address for the record type. Until
-// the first successful update there is no cached value, so an empty map is
-// returned rather than an error to let the caller perform an initial sync.
-func (g *Google) GetDomainRecords(recordType string, domain string) (map[string]bool, error) {
-	switch recordType {
-	case "A":
-		if g.lastIpv4 != "" {
-			return map[string]bool{g.lastIpv4: true}, nil
-		}
-	case "AAAA":
-		if g.lastIpv6 != "" {
-			return map[string]bool{g.lastIpv6: true}, nil
-		}
-	}
-
-	return map[string]bool{}, nil
 }

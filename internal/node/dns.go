@@ -8,26 +8,34 @@ import (
 )
 
 const (
-	// ddnsAttempts and the delays retry a DDNS write that failed.
+	// ddnsAttempts and the delays retry a DDNS sync that failed.
 	ddnsAttempts  = 3
 	ddnsBaseDelay = 2 * time.Second
 	ddnsMaxDelay  = 4 * time.Second
 )
 
+// recordType is the DNS record that holds the node's address.
+func (n *Node) recordType() string {
+	if n.Network == "tcp6" {
+		return "AAAA"
+	}
+	return "A"
+}
+
 // updateDomain pushes the current node IP to the DDNS provider, retrying a
-// failed write with backoff.
+// failed sync with backoff.
 func (n *Node) updateDomain() error {
 	if n.DdnsClient == nil {
 		return errors.New("ddns client is null")
 	}
 
 	return backoff.Retry(n.ctx, ddnsAttempts, ddnsBaseDelay, ddnsMaxDelay, func(_ int) error {
-		return n.DdnsClient.AddUpdateDomainRecords(n.Network, n.domain, n.ip)
+		return n.DdnsClient.Sync(n.ctx, n.recordType(), n.domain, n.ip)
 	})
 }
 
-// SyncDNS checks DNS for a drift and fixes it when the record no longer
-// points at the current node IP.
+// SyncDNS makes the node's DNS record point at the current node IP. The
+// provider skips the write when the record already does.
 func (n *Node) SyncDNS() error {
 	if n.DdnsClient == nil {
 		return errors.New("ddns client is null")
@@ -36,27 +44,5 @@ func (n *Node) SyncDNS() error {
 		return errors.New("node has no valid IP resolved")
 	}
 
-	// check domain sync with ip
-	var (
-		domainIps map[string]bool
-		err       error
-	)
-
-	switch n.Network {
-	case "tcp4":
-		domainIps, err = n.DdnsClient.GetDomainRecords("A", n.domain)
-	case "tcp6":
-		domainIps, err = n.DdnsClient.GetDomainRecords("AAAA", n.domain)
-	}
-	if err != nil {
-		return err
-	}
-
-	if _, ok := domainIps[n.ip]; !ok {
-		if err := n.DdnsClient.AddUpdateDomainRecords(n.Network, n.domain, n.ip); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return n.DdnsClient.Sync(n.ctx, n.recordType(), n.domain, n.ip)
 }
