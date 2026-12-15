@@ -8,8 +8,8 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
-	"github.com/Septrum101/lightsailMon/config"
-	"github.com/Septrum101/lightsailMon/controller"
+	"github.com/Septrum101/lightsailMon/internal/config"
+	"github.com/Septrum101/lightsailMon/internal/monitor"
 )
 
 func main() {
@@ -29,11 +29,11 @@ func main() {
 	}
 
 	// start service
-	s := controller.New(c)
+	s := monitor.New(c)
 	s.Start()
 
 	// hot reload configure on config file change
-	controller.Watch(s, c)
+	monitor.Watch(s, c)
 
 	// Running backend
 	osSignals := make(chan os.Signal, 1)

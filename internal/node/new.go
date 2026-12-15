@@ -9,7 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lightsail"
 	"github.com/sirupsen/logrus"
 
-	cfg "github.com/Septrum101/lightsailMon/config"
+	cfg "github.com/Septrum101/lightsailMon/internal/config"
 )
 
 // New builds one Node per configured network (tcp4/tcp6) for a config entry.

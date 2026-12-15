@@ -1,17 +1,17 @@
-package controller
+package monitor
 
 import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
 
-	"github.com/Septrum101/lightsailMon/app/node"
-	"github.com/Septrum101/lightsailMon/common/ddns"
-	"github.com/Septrum101/lightsailMon/common/ddns/cloudflare"
-	"github.com/Septrum101/lightsailMon/common/ddns/google"
-	"github.com/Septrum101/lightsailMon/common/notify"
-	"github.com/Septrum101/lightsailMon/common/notify/pushplus"
-	"github.com/Septrum101/lightsailMon/common/notify/telegram"
+	"github.com/Septrum101/lightsailMon/internal/ddns"
+	"github.com/Septrum101/lightsailMon/internal/ddns/cloudflare"
+	"github.com/Septrum101/lightsailMon/internal/ddns/google"
+	"github.com/Septrum101/lightsailMon/internal/node"
+	"github.com/Septrum101/lightsailMon/internal/notify"
+	"github.com/Septrum101/lightsailMon/internal/notify/pushplus"
+	"github.com/Septrum101/lightsailMon/internal/notify/telegram"
 )
 
 func (s *Service) buildNodes(isNotify bool, isDDNS bool) []*node.Node {

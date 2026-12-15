@@ -7,8 +7,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lightsail"
 	"github.com/sirupsen/logrus"
 
-	"github.com/Septrum101/lightsailMon/common/ddns"
-	"github.com/Septrum101/lightsailMon/common/notify"
+	"github.com/Septrum101/lightsailMon/internal/ddns"
+	"github.com/Septrum101/lightsailMon/internal/notify"
 )
 
 // ManagedStaticIpName is the Lightsail static IP this tool creates and manages.

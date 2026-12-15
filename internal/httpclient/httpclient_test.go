@@ -1,4 +1,4 @@
-package notify
+package httpclient
 
 import (
 	"net/http"
@@ -12,7 +12,7 @@ import (
 
 // fastClient is NewClient with waits short enough for tests.
 func fastClient() *resty.Client {
-	return NewClient().SetRetryWaitTime(time.Millisecond).SetRetryMaxWaitTime(2 * time.Millisecond)
+	return New().SetRetryWaitTime(time.Millisecond).SetRetryMaxWaitTime(2 * time.Millisecond)
 }
 
 // countingServer answers with the given statuses in order, repeating the last

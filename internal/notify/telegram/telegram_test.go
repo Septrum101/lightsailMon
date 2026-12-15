@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Septrum101/lightsailMon/common/notify"
+	"github.com/Septrum101/lightsailMon/internal/httpclient"
 )
 
 // maxWait bounds the retry delays in tests; it also caps the retry_after.
@@ -21,7 +21,7 @@ func useTestServer(t *testing.T, srv *httptest.Server) *Telegram {
 
 	previous := cli
 	t.Cleanup(func() { cli = previous })
-	cli = notify.NewClient().
+	cli = httpclient.New().
 		SetTransport(srv.Client().Transport).
 		SetRetryAfter(retryAfter).
 		SetRetryWaitTime(time.Millisecond).

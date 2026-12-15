@@ -9,12 +9,12 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Septrum101/lightsailMon/common/notify"
+	"github.com/Septrum101/lightsailMon/internal/httpclient"
 )
 
 // cli retries failed sends with backoff, waiting as long as Telegram asks
 // after a 429.
-var cli = notify.NewClient().SetRetryAfter(retryAfter)
+var cli = httpclient.New().SetRetryAfter(retryAfter)
 
 type Telegram struct {
 	ApiHost string

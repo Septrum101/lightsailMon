@@ -1,4 +1,4 @@
-package controller
+package monitor
 
 import (
 	"time"
@@ -6,7 +6,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	log "github.com/sirupsen/logrus"
 
-	"github.com/Septrum101/lightsailMon/config"
+	"github.com/Septrum101/lightsailMon/internal/config"
 )
 
 // Watch registers a one-time config hot-reload handler. When config.yml

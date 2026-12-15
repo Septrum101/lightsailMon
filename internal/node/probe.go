@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Septrum101/lightsailMon/common/backoff"
+	"github.com/Septrum101/lightsailMon/internal/backoff"
 )
 
 const (

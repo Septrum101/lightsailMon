@@ -10,9 +10,9 @@ RUN go mod download
 
 COPY . .
 RUN CGO_ENABLED=0 go build -o lightsailMon -trimpath -ldflags "-s -w \
-    -X 'github.com/Septrum101/lightsailMon/config.date=$(date -Is)' \
-    -X 'github.com/Septrum101/lightsailMon/config.version=$VERSION' \
-    " ./cmd
+    -X 'github.com/Septrum101/lightsailMon/internal/config.date=$(date -Is)' \
+    -X 'github.com/Septrum101/lightsailMon/internal/config.version=$VERSION' \
+    " ./cmd/lightsailmon
 
 # Release
 FROM alpine

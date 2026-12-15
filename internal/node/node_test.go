@@ -7,7 +7,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
-	cfg "github.com/Septrum101/lightsailMon/config"
+	cfg "github.com/Septrum101/lightsailMon/internal/config"
 )
 
 type fakeNotifier struct {

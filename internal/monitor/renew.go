@@ -1,4 +1,4 @@
-package controller
+package monitor
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lightsail"
 	log "github.com/sirupsen/logrus"
 
-	"github.com/Septrum101/lightsailMon/app/node"
+	"github.com/Septrum101/lightsailMon/internal/node"
 )
 
 // clientFor returns a shared Lightsail client per (region, access key).

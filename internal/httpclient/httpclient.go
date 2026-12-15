@@ -1,4 +1,4 @@
-package notify
+package httpclient
 
 import (
 	"fmt"
@@ -22,7 +22,7 @@ const (
 // NewClient returns an HTTP client for a notification API. Transport errors,
 // rate limiting (429) and server errors (5xx) are retried with backoff; any
 // other response is final.
-func NewClient() *resty.Client {
+func New() *resty.Client {
 	return resty.New().
 		SetTimeout(notifyTimeout).
 		SetRetryCount(notifyRetries).

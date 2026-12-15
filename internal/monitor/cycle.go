@@ -1,11 +1,11 @@
-package controller
+package monitor
 
 import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
 
-	"github.com/Septrum101/lightsailMon/app/node"
+	"github.com/Septrum101/lightsailMon/internal/node"
 )
 
 func (s *Service) checkIpv4() bool {

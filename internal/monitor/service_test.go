@@ -1,4 +1,4 @@
-package controller
+package monitor
 
 import (
 	"net/http"

@@ -9,7 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lightsail"
 	"github.com/aws/aws-sdk-go-v2/service/lightsail/types"
 
-	"github.com/Septrum101/lightsailMon/common/backoff"
+	"github.com/Septrum101/lightsailMon/internal/backoff"
 )
 
 const (

@@ -1,4 +1,4 @@
-package controller
+package monitor
 
 import (
 	"context"
@@ -14,8 +14,8 @@ import (
 	"github.com/robfig/cron/v3"
 	log "github.com/sirupsen/logrus"
 
-	"github.com/Septrum101/lightsailMon/app/node"
-	"github.com/Septrum101/lightsailMon/config"
+	"github.com/Septrum101/lightsailMon/internal/config"
+	"github.com/Septrum101/lightsailMon/internal/node"
 )
 
 const (

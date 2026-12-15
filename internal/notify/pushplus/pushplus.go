@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Septrum101/lightsailMon/common/notify"
+	"github.com/Septrum101/lightsailMon/internal/httpclient"
 )
 
 // cli retries failed sends with backoff.
-var cli = notify.NewClient()
+var cli = httpclient.New()
 
 type PushPlus struct {
 	Token string
