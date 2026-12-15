@@ -9,7 +9,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/lightsail v1.58.6
 	github.com/cloudflare/cloudflare-go v0.117.0
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/go-resty/resty/v2 v2.17.2
 	github.com/robfig/cron/v3 v3.0.1
 	go.yaml.in/yaml/v3 v3.0.5
 )

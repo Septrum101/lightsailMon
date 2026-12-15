@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Septrum101/lightsailMon/internal/httpclient"
 	"github.com/Septrum101/lightsailMon/internal/notify"
 )
 
@@ -21,11 +22,13 @@ func useTestServer(t *testing.T, srv *httptest.Server) *Telegram {
 
 	previous := cli
 	t.Cleanup(func() { cli = previous })
-	cli = notify.NewClient().
-		SetTransport(srv.Client().Transport).
-		SetRetryAfter(retryAfter).
-		SetRetryWaitTime(time.Millisecond).
-		SetRetryMaxWaitTime(maxWait)
+	cli = notify.NewClient(func(o httpclient.Options) httpclient.Options {
+		o.Transport = srv.Client().Transport
+		o.RetryAfter = retryAfter
+		o.MinBackoff = time.Millisecond
+		o.MaxBackoff = maxWait
+		return o
+	})
 
 	return &Telegram{APIHost: strings.TrimPrefix(srv.URL, "https://"), ChatID: "1", Token: "token"}
 }

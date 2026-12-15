@@ -24,22 +24,26 @@ type response struct {
 func (p *PushPlus) Send(ctx context.Context, title string, content string) error {
 	const api = "https://www.pushplus.plus/send/"
 
-	rtn := &response{}
-	resp, err := cli.R().SetContext(ctx).SetResult(rtn).SetBody(map[string]string{
+	resp, err := cli.PostJSON(ctx, api, map[string]string{
 		"token":   p.Token,
 		"title":   title,
 		"content": content,
-	}).ForceContentType("application/json").Post(api)
+	})
 	if err != nil {
 		return err
 	}
+
+	// Only a success in JSON is the API's answer; v is left alone otherwise,
+	// which is what makes the body speak below.
+	rtn := &response{}
+	_ = resp.JSON(rtn)
 
 	switch rtn.Code {
 	case 200:
 		return nil
 	case 0:
 		// Not the API's JSON: the body says what went wrong.
-		return fmt.Errorf("[PushPlus] %s", resp.String())
+		return fmt.Errorf("[PushPlus] %s", resp.Text())
 	default:
 		return fmt.Errorf("[PushPlus] %s", rtn.Msg)
 	}

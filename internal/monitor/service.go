@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/robfig/cron/v3"
 
 	"github.com/Septrum101/lightsailMon/internal/config"
@@ -43,7 +42,7 @@ type Service struct {
 	wg     sync.WaitGroup
 	// http reaches the internet over one address family each, for the
 	// connectivity checks.
-	http   map[ipfamily.Family]*resty.Client
+	http   map[ipfamily.Family]*httpclient.Client
 	worker chan struct{}
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -67,7 +66,7 @@ func New(cfg *config.Config) (*Service, error) {
 		cfg:    cfg,
 		logger: logger,
 		cron:   cron.New(),
-		http:   map[ipfamily.Family]*resty.Client{},
+		http:   map[ipfamily.Family]*httpclient.Client{},
 		worker: make(chan struct{}, cfg.Concurrent),
 		client: map[*node.Node]staticIPClient{},
 	}

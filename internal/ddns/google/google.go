@@ -2,21 +2,24 @@ package google
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/go-resty/resty/v2"
 
 	"github.com/Septrum101/lightsailMon/internal/httpclient"
 )
 
 // Google implements ddns.Provider for the Google Domains dynamic DNS API.
 type Google struct {
-	client *resty.Client
+	client *httpclient.Client
+	// api is the update endpoint, over the provider's base URL.
+	api string
 
 	mu   sync.Mutex
 	last map[string]string // "A example.com" -> the last address pushed
@@ -25,12 +28,19 @@ type Google struct {
 // apiTimeout bounds each Google Domains API request.
 const apiTimeout = 10 * time.Second
 
+// apiURL is the update endpoint of the Google Domains API.
+const apiURL = "https://domains.google.com/nic/update"
+
 // New returns a provider for the account the config belongs to.
 func New(c map[string]string) (*Google, error) {
-	client := httpclient.New(httpclient.Options{Timeout: apiTimeout}).
-		SetBasicAuth(c["googledomain_username"], c["googledomain_password"]).
-		SetBaseURL("https://domains.google.com")
-	return &Google{client: client, last: map[string]string{}}, nil
+	// The API takes the account by HTTP basic authentication.
+	auth := base64.StdEncoding.EncodeToString(
+		[]byte(c["googledomain_username"] + ":" + c["googledomain_password"]))
+	client := httpclient.New(httpclient.Options{
+		Timeout: apiTimeout,
+		Header:  http.Header{"Authorization": {"Basic " + auth}},
+	})
+	return &Google{client: client, api: apiURL, last: map[string]string{}}, nil
 }
 
 // Sync pushes ip for the name. The API picks the A or AAAA record from the
@@ -61,14 +71,12 @@ func (g *Google) Sync(ctx context.Context, recordType, name, ip string) error {
 }
 
 func (g *Google) push(ctx context.Context, ip, name string) error {
-	resp, err := g.client.R().SetContext(ctx).SetQueryParams(map[string]string{
-		"myip":     ip,
-		"hostname": name,
-	}).Get("/nic/update")
+	query := url.Values{"myip": {ip}, "hostname": {name}}
+	resp, err := g.client.Get(ctx, g.api+"?"+query.Encode())
 	if err != nil {
 		return err
 	}
-	respStr := resp.String()
+	respStr := resp.Text()
 	if !strings.Contains(respStr, "good") && !strings.Contains(respStr, "nochg") {
 		return fmt.Errorf("update record: %s", respStr)
 	}

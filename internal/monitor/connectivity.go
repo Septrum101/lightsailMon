@@ -14,7 +14,7 @@ const gateURL = "http://www.baidu.com/favicon.ico"
 // family. The client retries, so a momentary blip is not a failure.
 func (s *Service) hostOnline(f ipfamily.Family) bool {
 	start := time.Now()
-	resp, err := s.http[f].R().SetContext(s.ctx).Get(gateURL)
+	resp, err := s.http[f].Get(s.ctx, gateURL)
 
 	// A check cut short by the shutdown says nothing about the host.
 	if s.ctx.Err() != nil {
@@ -25,8 +25,8 @@ func (s *Service) hostOnline(f ipfamily.Family) bool {
 		s.logger.Error("connectivity check failed", "network", f, "url", gateURL, "err", err)
 		return false
 	}
-	if resp.StatusCode() > 299 {
-		s.logger.Error("connectivity check failed", "network", f, "url", gateURL, "status", resp.StatusCode())
+	if resp.StatusCode > 299 {
+		s.logger.Error("connectivity check failed", "network", f, "url", gateURL, "status", resp.StatusCode)
 		return false
 	}
 	s.logger.Info("host can reach the internet", "network", f, "ms", time.Since(start).Milliseconds())
