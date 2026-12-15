@@ -151,6 +151,15 @@ func ipv6Only(ipv6 string) string {
 	return `{"name":"inst","ipAddressType":"ipv6","ipv6Addresses":["` + ipv6 + `"]}`
 }
 
+// skipWaits makes the wait inside a rotation negligible for the test.
+func skipWaits(t *testing.T) {
+	t.Helper()
+
+	previous := rotationWait
+	rotationWait = time.Millisecond
+	t.Cleanup(func() { rotationWait = previous })
+}
+
 func TestResolveReturnsTheAddress(t *testing.T) {
 	f := &fakeLightsail{instance: dualStack("203.0.113.7", "2001:db8::1")}
 	inst := newTestInstance(t, f)
@@ -173,6 +182,8 @@ func TestResolveReturnsTheAddress(t *testing.T) {
 }
 
 func TestResolveIPv6UpgradesAnIPv4OnlyInstance(t *testing.T) {
+	skipWaits(t)
+
 	f := &fakeLightsail{instance: ipv4Only("203.0.113.7")}
 	// Enabling dual-stack is what gets the instance an IPv6 address.
 	f.onCall = func(c call) {
@@ -300,6 +311,8 @@ func TestWaitAddressStopsWhenCancelled(t *testing.T) {
 }
 
 func TestRotateIPv4AttachesAndDetachesTheStaticIP(t *testing.T) {
+	skipWaits(t)
+
 	f := &fakeLightsail{instance: dualStack("203.0.113.7", "2001:db8::1")}
 	// The new dynamic address appears once the static IP is detached.
 	f.onCall = func(c call) {
@@ -326,6 +339,8 @@ func TestRotateIPv4AttachesAndDetachesTheStaticIP(t *testing.T) {
 }
 
 func TestRotateIPv6TogglesDualStackOnADualStackInstance(t *testing.T) {
+	skipWaits(t)
+
 	f := &fakeLightsail{instance: dualStack("203.0.113.7", "2001:db8::1")}
 	// The new address appears once dual-stack is back on.
 	f.onCall = func(c call) {
@@ -375,6 +390,8 @@ func TestRotateIPv4IsRefusedWithoutAnIPv4(t *testing.T) {
 }
 
 func TestRotationsTakeTurnsPerClient(t *testing.T) {
+	skipWaits(t)
+
 	f := &fakeLightsail{instance: dualStack("203.0.113.7", "2001:db8::1")}
 	client := newTestClient(t, f)
 	ctx := context.Background()

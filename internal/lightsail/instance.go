@@ -15,11 +15,12 @@ import (
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 )
 
-const (
-	// rotationWait lets Lightsail apply an attach, a detach or an IP
-	// address type change before the rotation goes on.
-	rotationWait = 3 * time.Second
+// rotationWait lets Lightsail apply an attach, a detach or an IP address
+// type change before the rotation goes on. A variable so that tests can
+// skip the wait.
+var rotationWait = 3 * time.Second
 
+const (
 	// readyAttempts and the delays poll the instance after a rotation until
 	// the new address is assigned, for about 30s at most.
 	readyAttempts  = 8
