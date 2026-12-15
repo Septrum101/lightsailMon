@@ -58,7 +58,7 @@ func New(cfg *config.Config) (*Service, error) {
 		return nil, err
 	}
 	// One logger for the whole run, also for the parts that log through
-	// slog's default: the HTTP retries and the Google DDNS client.
+	// slog's default: the HTTP retries and the DDNS clients.
 	slog.SetDefault(logger)
 
 	s := &Service{

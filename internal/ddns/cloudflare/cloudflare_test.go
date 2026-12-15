@@ -1,10 +1,12 @@
 package cloudflare
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -104,6 +106,18 @@ func content(r *http.Request) string {
 	return params.Content
 }
 
+// captureLogs sends slog's default output, this package's lines among them,
+// to the buffer it returns.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &out
+}
+
 func TestSyncSkipsUnchangedIP(t *testing.T) {
 	api := oneZone()
 	api.current = "203.0.113.7"
@@ -164,6 +178,42 @@ func TestSyncRejectsEmptyIP(t *testing.T) {
 
 	if err := cf.Sync(context.Background(), "A", "sub.yourdomain.com", ""); err == nil {
 		t.Error("expected error for empty IP address")
+	}
+}
+
+// TestSyncLogsItsOutcome covers the line a sync leaves. Every outcome used to
+// pass in silence, where the Google provider logs its success.
+func TestSyncLogsItsOutcome(t *testing.T) {
+	cases := map[string]struct {
+		current string   // the content of the record before the sync; "" for none
+		want    []string // what the log is expected to say
+	}{
+		"unchanged": {"203.0.113.7", []string{"DNS record is up to date"}},
+		"updated":   {"192.0.2.1", []string{"DNS record updated", "from=192.0.2.1"}},
+		"created":   {"", []string{"DNS record created"}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			out := captureLogs(t)
+			api := oneZone()
+			api.current = c.current
+			cf := newTestCloudflare(t, api)
+
+			if err := cf.Sync(context.Background(), "A", "sub.yourdomain.com", "203.0.113.7"); err != nil {
+				t.Fatal(err)
+			}
+
+			logged := out.String()
+			if got := strings.Count(logged, "msg="); got != 1 {
+				t.Errorf("the sync left %d lines, want one:\n%s", got, logged)
+			}
+			want := append(c.want, "domain=sub.yourdomain.com", "ip=203.0.113.7")
+			for _, w := range want {
+				if !strings.Contains(logged, w) {
+					t.Errorf("the log has no %q:\n%s", w, logged)
+				}
+			}
+		})
 	}
 }
 
