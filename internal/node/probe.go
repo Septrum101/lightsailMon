@@ -13,11 +13,23 @@ import (
 const (
 	// probeAttempts is how often the node port is dialed before it counts as blocked.
 	probeAttempts = 4
+)
 
-	// probeBaseDelay and probeMaxDelay back off between the dial attempts.
+// probeBaseDelay and probeMaxDelay back off between the dial attempts.
+var (
 	probeBaseDelay = 2 * time.Second
 	probeMaxDelay  = 8 * time.Second
 )
+
+// SpeedUpProbes makes the waits between the dial attempts negligible and
+// returns a function that restores them. It is for tests in other packages.
+func SpeedUpProbes() (restore func()) {
+	base, max := probeBaseDelay, probeMaxDelay
+	probeBaseDelay, probeMaxDelay = time.Millisecond, 2*time.Millisecond
+	return func() {
+		probeBaseDelay, probeMaxDelay = base, max
+	}
+}
 
 // probe dials the node's address and port with retries and returns how long
 // connecting took, in milliseconds. Nothing is dialed while no address

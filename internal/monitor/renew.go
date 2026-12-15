@@ -1,12 +1,20 @@
 package monitor
 
 import (
+	"context"
+
 	log "github.com/sirupsen/logrus"
 
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
-	"github.com/Septrum101/lightsailMon/internal/lightsail"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
+
+// staticIPClient allocates and releases the managed static IP of a region.
+// *lightsail.Client is the one in use.
+type staticIPClient interface {
+	AllocateManagedStaticIP(ctx context.Context) error
+	ReleaseManagedStaticIP(ctx context.Context) error
+}
 
 // renew rotates the addresses of the blocked nodes. The managed static IP is
 // allocated once per client, a region with its credentials, that has a
@@ -16,7 +24,7 @@ func (s *Service) renew(blocked []*node.Node) {
 		return
 	}
 
-	clients := map[*lightsail.Client]bool{}
+	clients := map[staticIPClient]bool{}
 	for _, n := range blocked {
 		if n.Family == ipfamily.IPv4 {
 			clients[s.client[n]] = true

@@ -1,45 +1,9 @@
 package monitor
 
 import (
-	"time"
-
-	log "github.com/sirupsen/logrus"
-
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
-
-func (s *Service) checkIpv4() bool {
-	start := time.Now()
-	resp, err := s.http[ipfamily.IPv4].R().Get("http://www.baidu.com/favicon.ico")
-	if err != nil {
-		log.Error(err)
-		return false
-	}
-	delay := time.Since(start)
-	if resp.StatusCode() > 299 {
-		log.Error(resp.String())
-		return false
-	}
-	log.WithField("domain", "ipv4.connectivity").Infof("Tcping: %d ms", delay.Milliseconds())
-	return true
-}
-
-func (s *Service) checkIpv6() bool {
-	start := time.Now()
-	resp, err := s.http[ipfamily.IPv6].R().Get("http://www.baidu.com")
-	if err != nil {
-		log.Error(err)
-		return false
-	}
-	delay := time.Since(start)
-	if resp.StatusCode() > 299 {
-		log.Error(resp.String())
-		return false
-	}
-	log.WithField("domain", "ipv6.connectivity").Infof("Tcping: %d ms", delay.Milliseconds())
-	return true
-}
 
 // blockedNodes probes every node and returns those that are unreachable.
 // Each node's DNS record is synced along the way, blocked or not.

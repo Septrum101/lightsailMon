@@ -1,40 +1,68 @@
 package monitor
 
 import (
+	"os"
+	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/Septrum101/lightsailMon/internal/config"
 )
 
-// Watch registers a one-time config hot-reload handler. When config.yml
-// changes (debounced 3s), the current service is closed and rebuilt from the
-// updated config. Call it exactly once, right after Start.
-func Watch(s *Service, c *config.Config) {
-	getConfig := config.GetConfig()
-	current := s
-	lastTime := time.Now()
+// reloadSettle is how long the config file has to stay unchanged after a
+// write before it is reloaded.
+const reloadSettle = 3 * time.Second
 
-	getConfig.OnConfigChange(func(e fsnotify.Event) {
-		if !time.Now().After(lastTime.Add(time.Second * 3)) {
-			lastTime = time.Now()
+// Run keeps the service running until stop receives: the service is rebuilt
+// whenever the config file changes, and the one running at that point is
+// closed.
+func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
+	current, err := New(cfg)
+	if err != nil {
+		return err
+	}
+	if err := current.Start(); err != nil {
+		return err
+	}
+
+	// mu guards current, which the reload replaces while Run may be about
+	// to close it.
+	var mu sync.Mutex
+	src.OnChange(reloadSettle, func() {
+		log.Println("Config file changed, reloading")
+		next, err := reload(src)
+		if err != nil {
+			log.Errorf("keeping the previous config: %v", err)
 			return
 		}
-		lastTime = time.Now()
 
-		log.Println("Config file changed:", e.Name)
-		if err := getConfig.Unmarshal(c); err != nil {
-			log.Panic(err)
-		}
+		// The old service is drained before the new one starts, so the two
+		// never rotate the same instance at once.
+		mu.Lock()
 		current.Close()
-		next, err := New(c)
-		if err != nil {
-			log.Panic(err)
-		}
 		current = next
-		current.Start()
+		mu.Unlock()
+
+		if err := next.Start(); err != nil {
+			log.Error(err)
+			next.Close()
+		}
 	})
-	getConfig.WatchConfig()
+
+	<-stop
+	mu.Lock()
+	defer mu.Unlock()
+	current.Close()
+	return nil
+}
+
+// reload builds a service from the config file as it is now. The running
+// one is left alone when that fails, and the error returned.
+func reload(src *config.Source) (*Service, error) {
+	cfg, err := src.Decode()
+	if err != nil {
+		return nil, err
+	}
+	return New(cfg)
 }

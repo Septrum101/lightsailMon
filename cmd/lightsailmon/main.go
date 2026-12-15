@@ -1,3 +1,5 @@
+// LightsailMon watches AWS Lightsail instances and rotates the address of
+// those that are blocked, keeping their DNS records in sync.
 package main
 
 import (
@@ -21,25 +23,18 @@ func main() {
 		return
 	}
 
-	// init config
-	getConfig := config.GetConfig()
-	c := new(config.Config)
-	if err := getConfig.Unmarshal(c); err != nil {
-		log.Panic(err)
-	}
-
-	// start service
-	s, err := monitor.New(c)
+	src, err := config.Load()
 	if err != nil {
 		log.Fatal(err)
 	}
-	s.Start()
+	cfg, err := src.Decode()
+	if err != nil {
+		log.Fatal(err)
+	}
 
-	// hot reload configure on config file change
-	monitor.Watch(s, c)
-
-	// Running backend
-	osSignals := make(chan os.Signal, 1)
-	signal.Notify(osSignals, os.Interrupt, os.Kill, syscall.SIGTERM)
-	<-osSignals
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	if err := monitor.Run(cfg, src, stop); err != nil {
+		log.Fatal(err)
+	}
 }

@@ -5,8 +5,6 @@ package monitor
 import (
 	"context"
 	"fmt"
-	"net"
-	"net/http"
 	"sync"
 	"time"
 
@@ -15,8 +13,8 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/Septrum101/lightsailMon/internal/config"
+	"github.com/Septrum101/lightsailMon/internal/httpclient"
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
-	"github.com/Septrum101/lightsailMon/internal/lightsail"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
 
@@ -35,9 +33,9 @@ const (
 type Service struct {
 	cfg   *config.Config
 	nodes []*node.Node
-	// client is the Lightsail client, a region with its credentials, behind
-	// each node.
-	client map[*node.Node]*lightsail.Client
+	// client is behind every node: the one that allocates and releases the
+	// managed static IP when the node's IPv4 is rotated.
+	client map[*node.Node]staticIPClient
 	cron   *cron.Cron
 	wg     sync.WaitGroup
 	// http reaches the internet over one address family each, for the
@@ -64,16 +62,25 @@ func New(cfg *config.Config) (*Service, error) {
 	}
 
 	s := &Service{
-		cfg:  cfg,
-		cron: cron.New(),
-		http: map[ipfamily.Family]*resty.Client{
-			ipfamily.IPv4: newConnectivityClient(ipfamily.IPv4, cfg.Timeout),
-			ipfamily.IPv6: newConnectivityClient(ipfamily.IPv6, cfg.Timeout),
-		},
+		cfg:    cfg,
+		cron:   cron.New(),
+		http:   map[ipfamily.Family]*resty.Client{},
 		worker: make(chan struct{}, cfg.Concurrent),
-		client: map[*node.Node]*lightsail.Client{},
+		client: map[*node.Node]staticIPClient{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
+
+	// Each family gets a client that dials over that family only.
+	for _, f := range []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6} {
+		s.http[f] = httpclient.New(httpclient.Options{
+			Timeout:       time.Duration(cfg.Timeout) * time.Second,
+			Retries:       gateRetries,
+			MinBackoff:    gateMinBackoff,
+			MaxBackoff:    gateMaxBackoff,
+			RetryOnStatus: httpclient.AnyError,
+			Network:       string(f),
+		})
+	}
 
 	ddns, notifier := "off", "off"
 	if cfg.DDNS.Enabled() {
@@ -94,41 +101,20 @@ func New(cfg *config.Config) (*Service, error) {
 	return s, nil
 }
 
-// newConnectivityClient returns a resty client pinned to the family. It
-// retries transport errors and any status the connectivity gate treats as a
-// failure.
-func newConnectivityClient(f ipfamily.Family, timeout int) *resty.Client {
-	dialer := &net.Dialer{}
-	client := resty.New().SetTimeout(time.Duration(timeout) * time.Second)
-	client.SetTransport(&http.Transport{
-		DialContext: func(ctx context.Context, _ string, addr string) (net.Conn, error) {
-			return dialer.DialContext(ctx, string(f), addr)
-		},
-	})
-	return client.
-		SetRetryCount(gateRetries).
-		SetRetryWaitTime(gateMinBackoff).
-		SetRetryMaxWaitTime(gateMaxBackoff).
-		// A retry condition replaces resty's default of retrying transport
-		// errors only, so those are retried here explicitly.
-		AddRetryCondition(func(resp *resty.Response, err error) bool {
-			return err != nil || resp.StatusCode() > 299
-		})
-}
-
-func (s *Service) Start() {
-	// On init start, do once check
+// Start runs the first check right away, then one every Interval.
+func (s *Service) Start() error {
 	log.Info("Initial connection test..")
-	s.Run()
+	s.Check()
 
 	// cron check
 	if _, err := s.cron.AddJob(fmt.Sprintf("@every %ds", s.cfg.Interval),
-		cron.NewChain(cron.SkipIfStillRunning(cron.DefaultLogger)).Then(s)); err != nil {
-		log.Panic(err)
+		cron.NewChain(cron.SkipIfStillRunning(cron.DefaultLogger)).Then(cron.FuncJob(s.Check))); err != nil {
+		return fmt.Errorf("schedule the checks: %w", err)
 	}
 
 	s.cron.Start()
 	log.Warnln(config.AppName, "Started")
+	return nil
 }
 
 func (s *Service) Close() {
@@ -179,14 +165,14 @@ func (s *Service) acquire() bool {
 	}
 }
 
-// Run is one check: the connectivity gate, then every node, then the
-// rotations. Start runs it once and the cron every Interval.
-func (s *Service) Run() {
-	// check local network connectivity
-	if !s.checkIpv4() {
+// Check is one check: the connectivity gate, then every node, then the
+// rotations.
+func (s *Service) Check() {
+	// Without a way out of its own, the host can say nothing about the nodes.
+	if !s.hostOnline(ipfamily.IPv4) {
 		return
 	}
-	hasIPv6 := s.cfg.IPv6 && s.checkIpv6()
+	hasIPv6 := s.cfg.IPv6 && s.hostOnline(ipfamily.IPv6)
 
 	s.renew(s.blockedNodes(hasIPv6))
 }

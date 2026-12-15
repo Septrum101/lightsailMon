@@ -1,7 +1,11 @@
+// Package httpclient builds HTTP clients that retry a failed request with
+// backoff.
 package httpclient
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -9,32 +13,35 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-const (
-	notifyTimeout = 10 * time.Second
+// Options tunes New.
+type Options struct {
+	// Timeout bounds each request.
+	Timeout time.Duration
+	// Retries is how often a failed request is tried again.
+	Retries int
+	// MinBackoff and MaxBackoff bound the wait before a retry.
+	MinBackoff time.Duration
+	MaxBackoff time.Duration
+	// RetryOnStatus decides whether a response is tried again. Transport
+	// errors always are; a nil RetryOnStatus makes every response final.
+	RetryOnStatus func(status int) bool
+	// Network pins every connection to a dial network such as tcp6. The
+	// default leaves that to the resolver.
+	Network string
+}
 
-	// notifyRetries is how often a failed request is retried, waiting from
-	// notifyMinBackoff up to notifyMaxBackoff in between.
-	notifyRetries    = 3
-	notifyMinBackoff = time.Second
-	notifyMaxBackoff = 10 * time.Second
-)
-
-// NewClient returns an HTTP client for a notification API. Transport errors,
-// rate limiting (429) and server errors (5xx) are retried with backoff; any
-// other response is final.
-func New() *resty.Client {
-	return resty.New().
-		SetTimeout(notifyTimeout).
-		SetRetryCount(notifyRetries).
-		SetRetryWaitTime(notifyMinBackoff).
-		SetRetryMaxWaitTime(notifyMaxBackoff).
+// New returns a client that retries transport errors, and the statuses
+// RetryOnStatus accepts, up to Retries times.
+func New(opt Options) *resty.Client {
+	client := resty.New().
+		SetTimeout(opt.Timeout).
+		SetRetryCount(opt.Retries).
+		SetRetryWaitTime(opt.MinBackoff).
+		SetRetryMaxWaitTime(opt.MaxBackoff).
 		// A retry condition replaces resty's default of retrying transport
-		// errors, so those are retried here explicitly.
+		// errors only, so those are retried here explicitly.
 		AddRetryCondition(func(resp *resty.Response, err error) bool {
-			if err != nil {
-				return true
-			}
-			return resp.StatusCode() == http.StatusTooManyRequests || resp.StatusCode() >= 500
+			return err != nil || (opt.RetryOnStatus != nil && opt.RetryOnStatus(resp.StatusCode()))
 		}).
 		AddRetryHook(func(resp *resty.Response, err error) {
 			if resp == nil || resp.Request == nil {
@@ -43,6 +50,28 @@ func New() *resty.Client {
 			if err == nil {
 				err = fmt.Errorf("status %d", resp.StatusCode())
 			}
-			log.Debugf("[notify] %s %s: attempt %d failed: %v", resp.Request.Method, resp.Request.URL, resp.Request.Attempt, err)
+			log.Debugf("[http] %s %s: attempt %d failed: %v", resp.Request.Method, resp.Request.URL, resp.Request.Attempt, err)
 		})
+
+	if opt.Network != "" {
+		dialer := &net.Dialer{}
+		client.SetTransport(&http.Transport{
+			DialContext: func(ctx context.Context, _ string, addr string) (net.Conn, error) {
+				return dialer.DialContext(ctx, opt.Network, addr)
+			},
+		})
+	}
+	return client
+}
+
+// ServerErrors retries the statuses a struggling or rate-limiting API
+// answers with: 429 and everything from 500 on.
+func ServerErrors(status int) bool {
+	return status == http.StatusTooManyRequests || status >= 500
+}
+
+// AnyError retries every error status, 4xx included: for a connectivity
+// check, anything but success means the way is broken.
+func AnyError(status int) bool {
+	return status > 299
 }
