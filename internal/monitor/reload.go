@@ -29,7 +29,7 @@ func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
 	// mu guards current, which the reload replaces while Run may be about
 	// to close it.
 	var mu sync.Mutex
-	src.OnChange(reloadSettle, func() {
+	err = src.OnChange(reloadSettle, func() {
 		log.Println("Config file changed, reloading")
 		next, err := reload(src)
 		if err != nil {
@@ -49,11 +49,16 @@ func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
 			next.Close()
 		}
 	})
+	if err != nil {
+		// Monitoring goes on; only the reload is missing.
+		log.Errorf("the config file is not watched, changes need a restart: %v", err)
+	}
 
 	<-stop
 	mu.Lock()
 	defer mu.Unlock()
 	current.Close()
+	_ = src.Close()
 	return nil
 }
 

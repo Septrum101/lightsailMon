@@ -117,6 +117,12 @@ Rename `config.example.yml` to `config.yml` and fill with right params, and then
 ```shell
 docker run -d -v .:/etc/LightsailMon
 ```
+#### Changing the config
+The config file is reloaded when it changes, without a restart. How it is mounted decides what counts as a change:
+- Mounted as a directory, as above: every edit, by hand or by any editor.
+- Mounted as a single file (`-v ./config.yml:/app/config.yml`): edit the file in place (`cat > config.yml`, `nano`). An editor that saves by replacing the file (`vim`, `sed -i`) leaves the container on the old file until the container is restarted.
+
+A file that cannot be read, or that does not validate, is not applied: the error is logged and the previous config stays in effect.
 #### Others
 Currently not supported
 ## Sponsors

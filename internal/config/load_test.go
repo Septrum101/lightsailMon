@@ -9,7 +9,8 @@ import (
 	"github.com/spf13/viper"
 )
 
-// fileSource returns a source over a config file written from yaml.
+// fileSource returns a source over a config file written from yaml, and the
+// file's path.
 func fileSource(t *testing.T, yaml string) (*Source, string) {
 	t.Helper()
 
@@ -23,7 +24,29 @@ func fileSource(t *testing.T, yaml string) (*Source, string) {
 	if err := v.ReadInConfig(); err != nil {
 		t.Fatal(err)
 	}
-	return &Source{v: v}, path
+	return &Source{v: v, path: path}, path
+}
+
+// watchOnChange starts watching with a short settle and returns the channel
+// that counts the calls.
+func watchOnChange(t *testing.T, src *Source) <-chan struct{} {
+	t.Helper()
+
+	calls := make(chan struct{}, 16)
+	if err := src.OnChange(200*time.Millisecond, func() {
+		calls <- struct{}{}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = src.Close() })
+	return calls
+}
+
+func write(t *testing.T, path, yaml string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestDecodeDropsKeysRemovedFromTheFile(t *testing.T) {
@@ -38,9 +61,7 @@ func TestDecodeDropsKeysRemovedFromTheFile(t *testing.T) {
 	}
 
 	// Removing keys from the file used to leave their old values in place.
-	if err := os.WriteFile(path, []byte(validConfig), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	write(t, path, validConfig)
 	if err := src.v.ReadInConfig(); err != nil {
 		t.Fatal(err)
 	}
@@ -70,26 +91,77 @@ func TestDecodeRefusesAnUnusableFile(t *testing.T) {
 // an editor makes in a row must end in one call, not none.
 func TestOnChangeWaitsForTheFileToSettle(t *testing.T) {
 	src, path := fileSource(t, validConfig)
-
-	calls := make(chan struct{}, 16)
-	src.OnChange(200*time.Millisecond, func() {
-		calls <- struct{}{}
-	})
+	calls := watchOnChange(t, src)
 
 	// Two quick writes, then quiet: one call.
 	for i := 0; i < 2; i++ {
-		if err := os.WriteFile(path, []byte(validConfig), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		write(t, path, validConfig)
 		time.Sleep(50 * time.Millisecond)
 	}
 	expectCalls(t, calls, 1)
 
 	// A later write on its own: one more call.
-	if err := os.WriteFile(path, []byte(validConfig+"# touched\n"), 0o644); err != nil {
+	write(t, path, validConfig+"# touched\n")
+	expectCalls(t, calls, 2)
+}
+
+func TestOnChangeIgnoresOtherFilesInTheDirectory(t *testing.T) {
+	src, path := fileSource(t, validConfig)
+	calls := watchOnChange(t, src)
+
+	write(t, filepath.Join(filepath.Dir(path), "notes.txt"), "not the config")
+	write(t, path+".bak", validConfig)
+
+	select {
+	case <-calls:
+		t.Fatal("a write next to the config file must not count as a change")
+	case <-time.After(700 * time.Millisecond):
+	}
+}
+
+func TestOnChangeKeepsThePreviousConfigWhileTheFileIsUnreadable(t *testing.T) {
+	src, path := fileSource(t, validConfig)
+	calls := watchOnChange(t, src)
+
+	// Half-written YAML must not reload anything.
+	write(t, path, "Nodes: [unclosed")
+	select {
+	case <-calls:
+		t.Fatal("an unreadable config file must not be handed over")
+	case <-time.After(700 * time.Millisecond):
+	}
+
+	write(t, path, validConfig+"# fixed\n")
+	expectCalls(t, calls, 1)
+}
+
+// TestOnChangeFollowsAReplacedFile covers the editors that save by writing a
+// new file and renaming it over the old one.
+func TestOnChangeFollowsAReplacedFile(t *testing.T) {
+	src, path := fileSource(t, validConfig)
+	calls := watchOnChange(t, src)
+
+	tmp := path + ".tmp"
+	write(t, path+".tmp", validConfig+"# replaced\n")
+	if err := os.Rename(tmp, path); err != nil {
 		t.Fatal(err)
 	}
+	expectCalls(t, calls, 1)
+
+	// The watch has to be on the new file by now.
+	write(t, path, validConfig+"# edited in place\n")
 	expectCalls(t, calls, 2)
+}
+
+func TestOnChangeWithoutTheFileIsAnError(t *testing.T) {
+	v := viper.New()
+	v.SetConfigType("yml")
+	src := &Source{v: v, path: filepath.Join(t.TempDir(), "missing.yml")}
+
+	err := src.OnChange(time.Second, func() {})
+	if err == nil {
+		t.Fatal("expected an error for a file that cannot be watched")
+	}
 }
 
 // expectCalls waits for the call n of fn and then checks that no other one
