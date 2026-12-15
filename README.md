@@ -10,13 +10,13 @@ An AWS Lightsail monitor service that can auto change blocked IP.
 cmd/lightsailmon/   # entry point (flags, config load, signals)
 internal/
   config/           # config file: schema, loading, validation, version
-  monitor/          # the checks: schedule, worker pool, rotations, hot reload
+  monitor/          # the checks: schedule, worker pool, rotations
     service.go      # Service, its lifecycle, the schedule, the worker pool
     connectivity.go # whether this host can reach the internet over IPv4 / IPv6
     cycle.go        # probe every node, collect the blocked ones
     renew.go        # managed static IP lifecycle, rotations per instance
     nodes.go        # build the nodes, wire the DDNS provider and the notifier
-    reload.go       # run until a signal, reload on config change
+    run.go           # run until a signal
   node/             # one monitored address: probe, rotate, DNS sync, notify
   lightsail/        # every Lightsail call: client, instance addresses and types, static IP
   ipfamily/         # address family (tcp4 / tcp6) and its DNS record type
@@ -118,11 +118,7 @@ Rename `config.example.yml` to `config.yml` and fill with right params, and then
 docker run -d -v .:/etc/LightsailMon
 ```
 #### Changing the config
-The config file is reloaded when it changes, without a restart. How it is mounted decides what counts as a change:
-- Mounted as a directory, as above: every edit, by hand or by any editor.
-- Mounted as a single file (`-v ./config.yml:/app/config.yml`): edit the file in place (`cat > config.yml`, `nano`). An editor that saves by replacing the file (`vim`, `sed -i`) leaves the container on the old file until the container is restarted.
-
-A file that cannot be read, or that does not validate, is not applied: the error is logged and the previous config stays in effect.
+The config is read once, when the tool starts: restart the container after a change. A file that cannot be read, or that does not validate, keeps the tool from starting, and the error names what is wrong.
 #### Others
 Currently not supported
 ## Sponsors

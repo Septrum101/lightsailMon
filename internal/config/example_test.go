@@ -16,7 +16,7 @@ func TestExampleConfigIsAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := (&Source{path: path}).Decode()
+	c, err := read(path)
 	if err != nil {
 		t.Fatalf("the shipped example config is refused: %v", err)
 	}

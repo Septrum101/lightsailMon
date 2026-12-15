@@ -22,18 +22,14 @@ func main() {
 		return
 	}
 
-	src, err := config.Load()
-	if err != nil {
-		fatal(err)
-	}
-	cfg, err := src.Decode()
+	cfg, err := config.Load()
 	if err != nil {
 		fatal(err)
 	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-	if err := monitor.Run(cfg, src, stop); err != nil {
+	if err := monitor.Run(cfg, stop); err != nil {
 		fatal(err)
 	}
 }

@@ -27,8 +27,7 @@ const (
 	gateMaxBackoff = 3 * time.Second
 )
 
-// Service is one run of the tool: the nodes, the schedule and the worker
-// pool. A config reload builds a new one in its place.
+// Service is one run of the tool: the nodes, schedule and worker pool.
 type Service struct {
 	cfg    *config.Config
 	logger *slog.Logger
@@ -59,7 +58,7 @@ func New(cfg *config.Config) (*Service, error) {
 		return nil, err
 	}
 	// One logger for the whole run, also for the parts that log through
-	// slog's default: the config file watch and the DDNS clients.
+	// slog's default: the HTTP retries and the Google DDNS client.
 	slog.SetDefault(logger)
 
 	s := &Service{
