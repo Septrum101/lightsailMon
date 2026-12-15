@@ -1,131 +1,75 @@
 package monitor
 
 import (
-	"context"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	awscreds "github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/lightsail"
 	log "github.com/sirupsen/logrus"
 
+	"github.com/Septrum101/lightsailMon/internal/ipfamily"
+	"github.com/Septrum101/lightsailMon/internal/lightsail"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
 
-// clientFor returns a shared Lightsail client per (region, access key).
-func (s *Service) clientFor(region, accessKey, secret string) *lightsail.Client {
-	key := region + "|" + accessKey
-	s.mu.Lock()
-	svc, ok := s.svcCache[key]
-	s.mu.Unlock()
-	if ok {
-		return svc
-	}
-
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(region),
-		awsconfig.WithCredentialsProvider(awscreds.NewStaticCredentialsProvider(accessKey, secret, "")),
-	)
-	if err != nil {
-		log.Panic(err)
-	}
-	svc = lightsail.NewFromConfig(cfg)
-
-	s.mu.Lock()
-	s.svcCache[key] = svc
-	s.mu.Unlock()
-	return svc
-}
-
-func (s *Service) renew(blockNodes []*node.Node) {
-	if len(blockNodes) == 0 {
+// renew rotates the addresses of the blocked nodes. The managed static IP is
+// allocated once per client, a region with its credentials, that has a
+// blocked IPv4 node, and released once every rotation is done.
+func (s *Service) renew(blocked []*node.Node) {
+	if len(blocked) == 0 {
 		return
 	}
 
-	// Only tcp4 nodes use the static-IP renewal path. Dedupe by region so a
-	// region with several blocked nodes allocates/releases only once.
-	svcMap := make(map[string]*lightsail.Client)
-	for _, n := range blockNodes {
-		if n.Network != "tcp4" {
-			continue
+	clients := map[*lightsail.Client]bool{}
+	for _, n := range blocked {
+		if n.Family == ipfamily.IPv4 {
+			clients[s.client[n]] = true
 		}
-		if _, ok := svcMap[n.Region()]; !ok {
-			svcMap[n.Region()] = n.Svc
+	}
+	for client := range clients {
+		if err := client.AllocateManagedStaticIP(s.ctx); err != nil {
+			log.Error(err)
 		}
 	}
 
-	if len(svcMap) > 0 {
-		s.allocateStaticIps(svcMap)
-	}
-
-	// handle change block IP
-	for i := range blockNodes {
+	// One goroutine per instance renews its blocked nodes one after another.
+	for _, group := range renewGroups(blocked) {
 		if !s.acquire() {
 			break
 		}
 		s.wg.Add(1)
 
-		go func(n *node.Node) {
+		go func(nodes []*node.Node) {
 			defer func() {
 				s.wg.Done()
 				<-s.worker
 			}()
 
-			n.Renew()
-		}(blockNodes[i])
+			for _, n := range nodes {
+				n.Renew()
+			}
+		}(group)
 	}
 	s.wg.Wait()
 
 	// release static IPs
-	for _, svc := range svcMap {
-		s.releaseManagedStaticIps(svc)
-	}
-}
-
-// Release and Allocate Static Ip
-func (s *Service) allocateStaticIps(svcMap map[string]*lightsail.Client) {
-	ctx, cancel := context.WithTimeout(s.ctx, awsCallTimeout)
-	defer cancel()
-
-	for _, svc := range svcMap {
-		s.releaseManagedStaticIps(svc)
-
-		log.Debug("Allocate region static IP")
-		if _, err := svc.AllocateStaticIp(ctx, &lightsail.AllocateStaticIpInput{
-			StaticIpName: aws.String(node.ManagedStaticIpName),
-		}); err != nil {
+	for client := range clients {
+		if err := client.ReleaseManagedStaticIP(s.ctx); err != nil {
 			log.Error(err)
 		}
 	}
 }
 
-// releaseManagedStaticIps releases only the static IPs this tool manages.
-func (s *Service) releaseManagedStaticIps(svc *lightsail.Client) {
-	log.Debug("Release region static IPs (managed only)")
-	ctx, cancel := context.WithTimeout(s.ctx, awsCallTimeout)
-	defer cancel()
-
-	var pageToken *string
-	for {
-		ips, err := svc.GetStaticIps(ctx, &lightsail.GetStaticIpsInput{PageToken: pageToken})
-		if err != nil {
-			log.Error(err)
-			return
+// renewGroups splits blocked nodes by the instance they belong to, so that
+// one instance's rotations never overlap. The groups keep the order in which
+// the instances appear in nodes.
+func renewGroups(nodes []*node.Node) [][]*node.Node {
+	var groups [][]*node.Node
+	index := map[string]int{}
+	for _, n := range nodes {
+		key := n.Instance().Region() + "/" + n.Instance().Name()
+		if i, ok := index[key]; ok {
+			groups[i] = append(groups[i], n)
+			continue
 		}
-
-		for i := range ips.StaticIps {
-			ip := ips.StaticIps[i]
-			if aws.ToString(ip.Name) != node.ManagedStaticIpName {
-				continue
-			}
-			if _, err := svc.ReleaseStaticIp(ctx, &lightsail.ReleaseStaticIpInput{StaticIpName: ip.Name}); err != nil {
-				log.Error(err)
-			}
-		}
-
-		if ips.NextPageToken == nil {
-			break
-		}
-		pageToken = ips.NextPageToken
+		index[key] = len(groups)
+		groups = append(groups, []*node.Node{n})
 	}
+	return groups
 }

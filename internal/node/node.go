@@ -1,65 +1,94 @@
+// Package node monitors one address of a Lightsail instance: it probes the
+// address, rotates it when blocked, and keeps its DNS record pointing at it.
 package node
 
 import (
 	"context"
+	"fmt"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/service/lightsail"
 	"github.com/sirupsen/logrus"
 
 	"github.com/Septrum101/lightsailMon/internal/ddns"
+	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 	"github.com/Septrum101/lightsailMon/internal/notify"
 )
 
-// ManagedStaticIpName is the Lightsail static IP this tool creates and manages.
-const ManagedStaticIpName = "LightsailMon"
-
 const (
-	awsCallTimeout = 10 * time.Second
-
 	// failureNotifyCooldown limits repeated failure notifications per node.
 	failureNotifyCooldown = time.Hour
+
+	// defaultProbeTimeout is how long a dial gets when the config sets no
+	// timeout.
+	defaultProbeTimeout = 5 * time.Second
 )
 
+// Instance is the Lightsail instance a node monitors an address of.
+type Instance interface {
+	Name() string
+	Region() string
+	// Address returns the instance's address of the family as last read,
+	// or "" when it has none.
+	Address(f ipfamily.Family) string
+	// Resolve makes sure the instance has an address of the family and
+	// returns it.
+	Resolve(ctx context.Context, f ipfamily.Family) (string, error)
+	// Rotate switches in a new address of the family and returns it once
+	// it is assigned.
+	Rotate(ctx context.Context, f ipfamily.Family) (string, error)
+}
+
+// Options wires a node's collaborators; a nil DDNS provider or notifier
+// turns that feature off.
+type Options struct {
+	DDNS         ddns.Provider
+	Notifier     notify.Sender
+	ProbeTimeout time.Duration
+}
+
+// Node is one address, IPv4 or IPv6, of an instance: probed on a port and
+// published under a domain.
 type Node struct {
-	Network    string
-	Svc        *lightsail.Client
-	Timeout    time.Duration
-	DdnsClient ddns.Provider
-	Notifier   notify.Sender
-	Logger     *logrus.Entry
+	Family ipfamily.Family
+	Logger *logrus.Entry
 
-	name           string
-	region         string
-	ip             string
-	lastIP         string
-	lastFailNotify time.Time
-	port           int
-	domain         string
-	ctx            context.Context
+	instance Instance
+	port     int
+	domain   string
+	timeout  time.Duration
+	ddns     ddns.Provider
+	notifier notify.Sender
+	ctx      context.Context
+
+	lastIP         string    // the address the user was last told about
+	lastFailNotify time.Time // when the user was last told about a failure
 }
 
-// Region returns the AWS region this node belongs to.
-func (n *Node) Region() string {
-	return n.region
-}
-
-// timeoutCtx returns a short-timeout context derived from the node's parent.
-func (n *Node) timeoutCtx() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(n.ctx, awsCallTimeout)
-}
-
-// waitFor sleeps for d unless ctx is cancelled; returns false when cancelled.
-func waitFor(ctx context.Context, d time.Duration) bool {
-	if ctx == nil {
-		time.Sleep(d)
-		return true
+// New returns the node for the instance's address of the family, reached on
+// port and published under domain.
+func New(ctx context.Context, inst Instance, family ipfamily.Family, domain string, port int, opt Options) *Node {
+	if opt.ProbeTimeout <= 0 {
+		opt.ProbeTimeout = defaultProbeTimeout
 	}
-
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
+	return &Node{
+		Family:   family,
+		Logger:   logrus.WithField("domain", fmt.Sprintf("%s(%s)", domain, family)),
+		instance: inst,
+		port:     port,
+		domain:   domain,
+		timeout:  opt.ProbeTimeout,
+		ddns:     opt.DDNS,
+		notifier: opt.Notifier,
+		ctx:      ctx,
 	}
+}
+
+// Instance returns the instance the node monitors an address of.
+func (n *Node) Instance() Instance {
+	return n.instance
+}
+
+// Address returns the node's address, or "" while none is known.
+func (n *Node) Address() string {
+	return n.instance.Address(n.Family)
 }

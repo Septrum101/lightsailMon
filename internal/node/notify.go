@@ -1,42 +1,67 @@
 package node
 
 import (
-	"errors"
 	"fmt"
 	"time"
 )
 
-// pushMessage sends a notification, skipping success repeats when the IP did
-// not change and throttling repeated failures.
-func (n *Node) pushMessage(isSuccess bool) error {
-	if n.Notifier == nil {
-		return errors.New("notifier is null")
+// notifyRenewed tells the user about the node's address. A renewal that ends
+// on the address the user already knows is not reported again.
+func (n *Node) notifyRenewed() error {
+	if n.notifier == nil {
+		return nil
 	}
 
-	if isSuccess {
-		// Only notify when the IP actually changed from the last known value.
-		if n.lastIP != "" && n.ip == n.lastIP {
-			n.Logger.Debug("IP unchanged, skip success notification")
-			return nil
-		}
-		n.lastIP = n.ip
+	ip := n.Address()
+	// Only notify when the IP actually changed from the last known value.
+	if n.lastIP != "" && ip == n.lastIP {
+		n.Logger.Debug("IP unchanged, skip success notification")
+		return nil
+	}
 
-		if err := n.Notifier.Send(n.ctx, n.domain+"("+n.Network+")", fmt.Sprintf("IP changed: %s", n.ip)); err != nil {
-			return err
-		}
-	} else {
-		// Throttle repeated failure notifications.
-		if !n.lastFailNotify.IsZero() && time.Since(n.lastFailNotify) < failureNotifyCooldown {
-			n.Logger.Debug("Failure notification in cooldown, skip")
-			return nil
-		}
-		n.lastFailNotify = time.Now()
+	if err := n.notify(fmt.Sprintf("IP changed: %s", ip)); err != nil {
+		return err
+	}
+	n.lastIP = ip
 
-		if err := n.Notifier.Send(n.ctx, n.domain+"("+n.Network+")", fmt.Sprintf("[%s] Connection block after IP refresh 3 times", n.domain)); err != nil {
-			return err
-		}
+	n.Logger.Info("Push message success")
+	return nil
+}
+
+// notifyRenewFailed reports a node that is still unreachable after
+// renewAttempts rotations.
+func (n *Node) notifyRenewFailed() error {
+	return n.notifyFailure(fmt.Sprintf("[%s] Connection block after IP refresh %d times", n.domain, renewAttempts))
+}
+
+// notifyNotRotatable reports a blocked node whose address this tool does
+// not rotate, with the reason.
+func (n *Node) notifyNotRotatable(cause error) error {
+	return n.notifyFailure(fmt.Sprintf("[%s] Connection block, IP not refreshed: %v", n.domain, cause))
+}
+
+// notifyFailure sends a failure notification, at most once per
+// failureNotifyCooldown.
+func (n *Node) notifyFailure(content string) error {
+	if n.notifier == nil {
+		return nil
+	}
+
+	if !n.lastFailNotify.IsZero() && time.Since(n.lastFailNotify) < failureNotifyCooldown {
+		n.Logger.Debug("Failure notification in cooldown, skip")
+		return nil
+	}
+	n.lastFailNotify = time.Now()
+
+	if err := n.notify(content); err != nil {
+		return err
 	}
 
 	n.Logger.Info("Push message success")
 	return nil
+}
+
+// notify sends content under the node's title.
+func (n *Node) notify(content string) error {
+	return n.notifier.Send(n.ctx, fmt.Sprintf("%s(%s)", n.domain, n.Family), content)
 }

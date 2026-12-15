@@ -1,3 +1,5 @@
+// Package monitor runs the checks: every Interval it probes all nodes and
+// rotates the addresses of those that are blocked.
 package monitor
 
 import (
@@ -5,21 +7,20 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/service/lightsail"
 	"github.com/go-resty/resty/v2"
 	"github.com/robfig/cron/v3"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/Septrum101/lightsailMon/internal/config"
+	"github.com/Septrum101/lightsailMon/internal/ipfamily"
+	"github.com/Septrum101/lightsailMon/internal/lightsail"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
 
 const (
-	awsCallTimeout  = 10 * time.Second
 	shutdownTimeout = 15 * time.Second
 
 	// The connectivity gate is retried with short waits so a momentary blip
@@ -29,79 +30,79 @@ const (
 	gateMaxBackoff = 3 * time.Second
 )
 
+// Service is one run of the tool: the nodes, the schedule and the worker
+// pool. A config reload builds a new one in its place.
 type Service struct {
-	conf     *config.Config
-	svcCache map[string]*lightsail.Client
-	nodes    []*node.Node
-	cron     *cron.Cron
-	wg       sync.WaitGroup
-	http4    *resty.Client
-	http6    *resty.Client
-	ctx      context.Context
-	cancel   context.CancelFunc
-	mu       sync.Mutex
-	closed   bool
-	internal int
-	timeout  int
-	worker   chan bool
-	hasIPv6  bool
+	cfg   *config.Config
+	nodes []*node.Node
+	// client is the Lightsail client, a region with its credentials, behind
+	// each node.
+	client map[*node.Node]*lightsail.Client
+	cron   *cron.Cron
+	wg     sync.WaitGroup
+	// http reaches the internet over one address family each, for the
+	// connectivity checks.
+	http   map[ipfamily.Family]*resty.Client
+	worker chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	closed bool
 }
 
-func New(c *config.Config) *Service {
+// New builds the service from the config and reads every instance once. An
+// instance that cannot be read now is only logged: every cycle reads it
+// again, so it recovers without a restart.
+func New(cfg *config.Config) (*Service, error) {
+	level, err := log.ParseLevel(cfg.LogLevel)
+	if err != nil {
+		return nil, fmt.Errorf("log level: %w", err)
+	}
+	log.SetLevel(level)
+	if level == log.DebugLevel {
+		log.SetReportCaller(true)
+	}
+
 	s := &Service{
-		conf:     c,
-		cron:     cron.New(),
-		internal: c.Interval,
-		timeout:  c.Timeout,
-		worker:   make(chan bool, c.Concurrent),
-		svcCache: make(map[string]*lightsail.Client),
+		cfg:  cfg,
+		cron: cron.New(),
+		http: map[ipfamily.Family]*resty.Client{
+			ipfamily.IPv4: newConnectivityClient(ipfamily.IPv4, cfg.Timeout),
+			ipfamily.IPv6: newConnectivityClient(ipfamily.IPv6, cfg.Timeout),
+		},
+		worker: make(chan struct{}, cfg.Concurrent),
+		client: map[*node.Node]*lightsail.Client{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.http4 = newConnectivityClient("tcp4", c.Timeout)
-	s.http6 = newConnectivityClient("tcp6", c.Timeout)
 
-	// init log level
-	if l, err := log.ParseLevel(c.LogLevel); err != nil {
-		log.Panic(err)
-	} else {
-		log.SetLevel(l)
-		if l == log.DebugLevel {
-			log.SetReportCaller(true)
-		}
+	ddns, notifier := "off", "off"
+	if cfg.DDNS.Enabled() {
+		ddns = cfg.DDNS.Provider
 	}
-
-	isNotify := c.Notify != nil && c.Notify.Enable
-	isDDNS := c.DDNS != nil && c.DDNS.Enable
-
-	ddnsStatus := "off"
-	if isDDNS {
-		ddnsStatus = strings.Title(c.DDNS.Provider)
+	if cfg.Notify.Enabled() {
+		notifier = cfg.Notify.Provider
 	}
-	notifierStatus := "off"
-	if isNotify {
-		notifierStatus = strings.Title(c.Notify.Provider)
-	}
-	fmt.Printf("Log level: %s, Concurrent: %d, DDNS: %s, Notifier: %s, IPv6: %t\n", c.LogLevel, c.Concurrent,
-		ddnsStatus, notifierStatus, c.IPv6)
+	fmt.Printf("Log level: %s, Concurrent: %d, DDNS: %s, Notifier: %s, IPv6: %t\n", cfg.LogLevel, cfg.Concurrent,
+		ddns, notifier, cfg.IPv6)
 
-	nodes := s.buildNodes(isNotify, isDDNS)
-	if len(nodes) == 0 {
-		log.Panic("no valid node")
+	nodes, err := s.buildNodes()
+	if err != nil {
+		s.cancel()
+		return nil, err
 	}
 	s.nodes = nodes
-
-	return s
+	return s, nil
 }
 
-// newConnectivityClient returns a resty client pinned to the given network. It
+// newConnectivityClient returns a resty client pinned to the family. It
 // retries transport errors and any status the connectivity gate treats as a
 // failure.
-func newConnectivityClient(network string, timeout int) *resty.Client {
+func newConnectivityClient(f ipfamily.Family, timeout int) *resty.Client {
 	dialer := &net.Dialer{}
 	client := resty.New().SetTimeout(time.Duration(timeout) * time.Second)
 	client.SetTransport(&http.Transport{
 		DialContext: func(ctx context.Context, _ string, addr string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, addr)
+			return dialer.DialContext(ctx, string(f), addr)
 		},
 	})
 	return client.
@@ -121,7 +122,7 @@ func (s *Service) Start() {
 	s.Run()
 
 	// cron check
-	if _, err := s.cron.AddJob(fmt.Sprintf("@every %ds", s.internal),
+	if _, err := s.cron.AddJob(fmt.Sprintf("@every %ds", s.cfg.Interval),
 		cron.NewChain(cron.SkipIfStillRunning(cron.DefaultLogger)).Then(s)); err != nil {
 		log.Panic(err)
 	}
@@ -171,24 +172,21 @@ func (s *Service) acquire() bool {
 	}
 
 	select {
-	case s.worker <- true:
+	case s.worker <- struct{}{}:
 		return true
 	case <-s.ctx.Done():
 		return false
 	}
 }
 
+// Run is one check: the connectivity gate, then every node, then the
+// rotations. Start runs it once and the cron every Interval.
 func (s *Service) Run() {
 	// check local network connectivity
 	if !s.checkIpv4() {
 		return
 	}
+	hasIPv6 := s.cfg.IPv6 && s.checkIpv6()
 
-	if s.conf.IPv6 && s.checkIpv6() {
-		s.hasIPv6 = true
-	} else {
-		s.hasIPv6 = false
-	}
-
-	s.renew(s.blockedNodes())
+	s.renew(s.blockedNodes(hasIPv6))
 }

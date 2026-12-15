@@ -29,7 +29,10 @@ func main() {
 	}
 
 	// start service
-	s := monitor.New(c)
+	s, err := monitor.New(c)
+	if err != nil {
+		log.Fatal(err)
+	}
 	s.Start()
 
 	// hot reload configure on config file change

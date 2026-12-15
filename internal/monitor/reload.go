@@ -29,7 +29,11 @@ func Watch(s *Service, c *config.Config) {
 			log.Panic(err)
 		}
 		current.Close()
-		current = New(c)
+		next, err := New(c)
+		if err != nil {
+			log.Panic(err)
+		}
+		current = next
 		current.Start()
 	})
 	getConfig.WatchConfig()

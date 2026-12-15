@@ -19,29 +19,28 @@ const (
 	probeMaxDelay  = 8 * time.Second
 )
 
-// checkConnection probes the node's public address/port with retries.
-func (n *Node) checkConnection() (int64, error) {
-	if n.ip == "" {
+// probe dials the node's address and port with retries and returns how long
+// connecting took, in milliseconds. Nothing is dialed while no address
+// is known.
+func (n *Node) probe() (int64, error) {
+	ip := n.Address()
+	if ip == "" {
 		return 0, errors.New("node has no valid IP resolved")
 	}
 
-	addr := n.ip
-	if n.Network == "tcp6" {
-		addr = "[" + n.ip + "]"
-	}
-
-	d, conn, err := dialWithRetry(n.ctx, n.Network, addr+":"+strconv.Itoa(n.port), n.Timeout)
+	// JoinHostPort brackets an IPv6 address, which a dial address needs.
+	d, conn, err := dialWithRetry(n.ctx, string(n.Family), net.JoinHostPort(ip, strconv.Itoa(n.port)), n.timeout)
 	if err != nil {
 		return 0, err
 	}
 	defer conn.Close()
 
-	return d, err
+	return d, nil
 }
 
 // IsBlocked reports whether the node is unreachable (its IP is likely blocked).
 func (n *Node) IsBlocked() bool {
-	delay, err := n.checkConnection()
+	delay, err := n.probe()
 	if err != nil {
 		blocked := false
 		if pathErr, ok := errors.AsType[*net.OpError](err); ok && pathErr.Addr != nil {

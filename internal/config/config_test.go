@@ -6,22 +6,16 @@ import (
 	"testing"
 
 	"github.com/spf13/viper"
+
+	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 )
 
-func TestUnmarshalNodeIpv6Option(t *testing.T) {
+func decode(t *testing.T, yaml string) *Config {
+	t.Helper()
+
 	v := viper.New()
 	v.SetConfigType("yml")
-	if err := v.ReadConfig(strings.NewReader(`
-Ipv6: true
-Nodes:
-  - InstanceName: a
-    Network: [tcp4]
-    Ipv6: true
-  - InstanceName: b
-    Network: [tcp4, tcp6]
-  - InstanceName: c
-    Ipv6: true
-`)); err != nil {
+	if err := v.ReadConfig(strings.NewReader(yaml)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -29,28 +23,123 @@ Nodes:
 	if err := v.Unmarshal(&c); err != nil {
 		t.Fatal(err)
 	}
+	return &c
+}
 
-	// The top-level switch and the per-node option share a name but not a meaning.
+// TestUnmarshalKeepsTheConfigKeys covers the keys whose Go name differs from
+// the one in the file, which must keep working as documented.
+func TestUnmarshalKeepsTheConfigKeys(t *testing.T) {
+	c := decode(t, `
+Ipv6: true
+Internal: 300
+Nodes:
+  - InstanceName: a
+    Domain: v4.example.com
+    Ipv6Domain: v6.example.com
+    Network: [tcp4, tcp6]
+  - InstanceName: b
+`)
+
 	if !c.IPv6 {
-		t.Error("top-level Ipv6 = false, want true")
+		t.Error("Ipv6 = false, want true")
 	}
-	if len(c.Instances) != 3 {
-		t.Fatalf("got %d instances, want 3", len(c.Instances))
+	if c.Interval != 300 {
+		t.Errorf("Internal = %d, want 300", c.Interval)
 	}
-	if !c.Instances[0].IPv6 {
-		t.Error("node a: Ipv6 = false, want true")
+	if len(c.Instances) != 2 {
+		t.Fatalf("got %d instances, want 2", len(c.Instances))
 	}
-	if c.Instances[1].IPv6 {
-		t.Error("node b: Ipv6 = true, want false")
+
+	a := c.Instances[0]
+	if a.Name != "a" || a.Domain != "v4.example.com" || a.IPv6Domain != "v6.example.com" {
+		t.Errorf("instance a = %+v, want its name and both domains", a)
 	}
-	if !slices.Equal(c.Instances[1].Network, []string{"tcp4", "tcp6"}) {
-		t.Errorf("node b: Network = %v, want [tcp4 tcp6]", c.Instances[1].Network)
+	if !slices.Equal(a.Network, []string{"tcp4", "tcp6"}) {
+		t.Errorf("instance a: Network = %v, want [tcp4 tcp6]", a.Network)
 	}
-	// Network is optional; an omitted one stays empty for networks() to default.
-	if len(c.Instances[2].Network) != 0 {
-		t.Errorf("node c: Network = %v, want none", c.Instances[2].Network)
+	// Network and Ipv6Domain are optional; omitted ones stay empty.
+	b := c.Instances[1]
+	if len(b.Network) != 0 || b.IPv6Domain != "" {
+		t.Errorf("instance b: Network = %v, Ipv6Domain = %q, want neither", b.Network, b.IPv6Domain)
 	}
-	if !c.Instances[2].IPv6 {
-		t.Error("node c: Ipv6 = false, want true")
+}
+
+func TestUnmarshalProviders(t *testing.T) {
+	c := decode(t, `
+DDNS:
+  Enable: true
+  Provider: cloudflare
+  Config:
+    CLOUDFLARE_EMAIL: test@test.com
+Notify:
+  Enable: false
+  Provider: telegram
+`)
+	if !c.DDNS.Enabled() || c.DDNS.Provider != "cloudflare" {
+		t.Errorf("DDNS = %+v, want cloudflare enabled", c.DDNS)
+	}
+	if got := c.DDNS.Config["cloudflare_email"]; got != "test@test.com" {
+		t.Errorf("DDNS config keys are not lowercased, got %q", got)
+	}
+	if c.Notify.Enabled() {
+		t.Errorf("Notify = %+v, want disabled", c.Notify)
+	}
+	if (*Provider)(nil).Enabled() {
+		t.Error("a missing provider must not count as enabled")
+	}
+}
+
+func TestFamilies(t *testing.T) {
+	cases := []struct {
+		name string
+		inst Instance
+		want []ipfamily.Family
+	}{
+		{"defaults to tcp4", Instance{}, []ipfamily.Family{ipfamily.IPv4}},
+		{"as listed", Instance{Network: []string{"tcp6"}}, []ipfamily.Family{ipfamily.IPv6}},
+		{"both", Instance{Network: []string{"tcp4", "tcp6"}}, []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6}},
+		{"an IPv6 domain adds tcp6", Instance{IPv6Domain: "v6.example.com"}, []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6}},
+		{"an IPv6 domain with tcp6 listed", Instance{Network: []string{"tcp4", "tcp6"}, IPv6Domain: "v6.example.com"}, []ipfamily.Family{ipfamily.IPv4, ipfamily.IPv6}},
+	}
+	for _, c := range cases {
+		got, err := c.inst.Families()
+		if err != nil {
+			t.Errorf("%s: unexpected error: %v", c.name, err)
+			continue
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: Families = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestFamiliesRejectsBadNetworks(t *testing.T) {
+	cases := []struct {
+		name string
+		inst Instance
+	}{
+		{"unknown network", Instance{Name: "a", Network: []string{"tcp5"}}},
+		{"listed twice", Instance{Name: "a", Network: []string{"tcp4", "tcp4"}}},
+	}
+	for _, c := range cases {
+		if _, err := c.inst.Families(); err == nil {
+			t.Errorf("%s: expected an error", c.name)
+		}
+	}
+}
+
+func TestDomainOf(t *testing.T) {
+	i := Instance{Domain: "v4.example.com", IPv6Domain: "v6.example.com"}
+	if got := i.DomainOf(ipfamily.IPv4); got != "v4.example.com" {
+		t.Errorf("IPv4 domain = %q, want v4.example.com", got)
+	}
+	if got := i.DomainOf(ipfamily.IPv6); got != "v6.example.com" {
+		t.Errorf("IPv6 domain = %q, want v6.example.com", got)
+	}
+
+	// Without an IPv6 domain both families share Domain.
+	i.IPv6Domain = ""
+	if got := i.DomainOf(ipfamily.IPv6); got != "v4.example.com" {
+		t.Errorf("IPv6 domain = %q, want the shared v4.example.com", got)
 	}
 }

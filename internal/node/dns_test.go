@@ -5,19 +5,30 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 )
 
 var errWrite = errors.New("ddns write failed")
 
-// fakeDdns fails the first fail syncs with errWrite and records every call.
+// synced is one DNS sync a test provider was asked for.
+type synced struct {
+	recordType string
+	name       string
+	ip         string
+}
+
+// fakeDdns fails the first fail syncs with errWrite and records every sync.
 type fakeDdns struct {
 	fail   int
 	calls  int
+	got    []synced
 	onCall func()
 }
 
-func (f *fakeDdns) Sync(_ context.Context, _ string, _ string, _ string) error {
+func (f *fakeDdns) Sync(_ context.Context, recordType string, name string, ip string) error {
 	f.calls++
+	f.got = append(f.got, synced{recordType: recordType, name: name, ip: ip})
 	if f.onCall != nil {
 		f.onCall()
 	}
@@ -27,13 +38,22 @@ func (f *fakeDdns) Sync(_ context.Context, _ string, _ string, _ string) error {
 	return nil
 }
 
-func TestUpdateDomainRetriesFailedWrite(t *testing.T) {
+// last returns the latest sync asked for.
+func (f *fakeDdns) last() synced {
+	if len(f.got) == 0 {
+		return synced{}
+	}
+	return f.got[len(f.got)-1]
+}
+
+func TestSyncDNSRetriesAFailedSync(t *testing.T) {
 	ddns := &fakeDdns{fail: 1}
-	n := newTestNode()
-	n.DdnsClient = ddns
+	inst := &fakeInstance{addresses: map[ipfamily.Family]string{ipfamily.IPv4: "203.0.113.7"}}
+	n := newTestNode(context.Background(), inst)
+	n.ddns = ddns
 
 	start := time.Now()
-	if err := n.updateDomain(); err != nil {
+	if err := n.SyncDNS(); err != nil {
 		t.Fatal(err)
 	}
 	if ddns.calls != 2 {
@@ -45,7 +65,7 @@ func TestUpdateDomainRetriesFailedWrite(t *testing.T) {
 	}
 }
 
-func TestUpdateDomainStopsRetryingWhenCancelled(t *testing.T) {
+func TestSyncDNSStopsRetryingWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -55,10 +75,10 @@ func TestUpdateDomainStopsRetryingWhenCancelled(t *testing.T) {
 			cancel()
 		}
 	}
-	n := newTestNode()
-	n.DdnsClient, n.ctx = ddns, ctx
+	n := newTestNode(ctx, &fakeInstance{addresses: map[ipfamily.Family]string{ipfamily.IPv4: "192.0.2.1"}})
+	n.ddns = ddns
 
-	if err := n.updateDomain(); err != context.Canceled {
+	if err := n.SyncDNS(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 	if ddns.calls != 2 {
@@ -66,9 +86,37 @@ func TestUpdateDomainStopsRetryingWhenCancelled(t *testing.T) {
 	}
 }
 
-func TestUpdateDomainWithoutClient(t *testing.T) {
-	n := newTestNode()
-	if err := n.updateDomain(); err == nil {
-		t.Fatal("expected an error without a DDNS client")
+func TestSyncDNSWithoutProviderIsANoop(t *testing.T) {
+	n := newTestNode(context.Background(), &fakeInstance{})
+
+	if err := n.SyncDNS(); err != nil {
+		t.Fatalf("without a provider there is nothing to do, got %v", err)
+	}
+}
+
+func TestSyncDNSWithoutAddressIsNotAskedFor(t *testing.T) {
+	ddns := &fakeDdns{}
+	n := newTestNode(context.Background(), &fakeInstance{})
+	n.ddns = ddns
+
+	if err := n.SyncDNS(); err == nil {
+		t.Fatal("expected an error while the node has no address")
+	}
+	if ddns.calls != 0 {
+		t.Fatalf("expected no sync, got %d", ddns.calls)
+	}
+}
+
+func TestSyncDNSUsesTheFamilyRecordTypeAndTheNodesDomain(t *testing.T) {
+	ddns := &fakeDdns{}
+	inst := &fakeInstance{addresses: map[ipfamily.Family]string{ipfamily.IPv6: "2001:db8::1"}}
+	n := New(context.Background(), inst, ipfamily.IPv6, "v6.test.com", 8080, Options{DDNS: ddns})
+
+	if err := n.SyncDNS(); err != nil {
+		t.Fatal(err)
+	}
+	want := synced{recordType: "AAAA", name: "v6.test.com", ip: "2001:db8::1"}
+	if got := ddns.last(); got != want {
+		t.Fatalf("DNS sync = %v, want %v", got, want)
 	}
 }

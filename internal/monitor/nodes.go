@@ -1,77 +1,93 @@
 package monitor
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"time"
 
-	log "github.com/sirupsen/logrus"
-
+	"github.com/Septrum101/lightsailMon/internal/config"
 	"github.com/Septrum101/lightsailMon/internal/ddns"
 	"github.com/Septrum101/lightsailMon/internal/ddns/cloudflare"
 	"github.com/Septrum101/lightsailMon/internal/ddns/google"
+	"github.com/Septrum101/lightsailMon/internal/lightsail"
 	"github.com/Septrum101/lightsailMon/internal/node"
 	"github.com/Septrum101/lightsailMon/internal/notify"
 	"github.com/Septrum101/lightsailMon/internal/notify/pushplus"
 	"github.com/Septrum101/lightsailMon/internal/notify/telegram"
 )
 
-func (s *Service) buildNodes(isNotify bool, isDDNS bool) []*node.Node {
-	// init notifier
-	var notifier notify.Sender
-	if isNotify {
-		switch s.conf.Notify.Provider {
-		case "pushplus":
-			notifier = &pushplus.PushPlus{Token: s.conf.Notify.Config["pushplus_token"]}
-		case "telegram":
-			notifier = &telegram.Telegram{
-				APIHost: s.conf.Notify.Config["telegram_apihost"],
-				ChatID:  s.conf.Notify.Config["telegram_chatid"],
-				Token:   s.conf.Notify.Config["telegram_token"],
-			}
+// buildNodes creates the nodes of the config, one per monitored address
+// family of every instance.
+func (s *Service) buildNodes() ([]*node.Node, error) {
+	opt := node.Options{ProbeTimeout: time.Duration(s.cfg.Timeout) * time.Second}
+	if s.cfg.DDNS.Enabled() {
+		ddns, err := newDDNS(s.cfg.DDNS)
+		if err != nil {
+			return nil, fmt.Errorf("DDNS provider: %w", err)
 		}
+		opt.DDNS = ddns
+	}
+	if s.cfg.Notify.Enabled() {
+		opt.Notifier = newNotifier(s.cfg.Notify)
 	}
 
-	// init ddnsCli
-	var ddnsCli ddns.Provider
-	if isDDNS {
-		var err error
-		switch s.conf.DDNS.Provider {
-		case "cloudflare":
-			if ddnsCli, err = cloudflare.New(s.conf.DDNS.Config); err != nil {
-				log.Panicln(err)
-			}
-		case "google":
-			if ddnsCli, err = google.New(s.conf.DDNS.Config); err != nil {
-				log.Panicln(err)
-			}
-		}
-	}
-
+	// One Lightsail client per region and credentials.
+	clients := map[string]*lightsail.Client{}
 	var nodes []*node.Node
-	for i := range s.conf.Instances {
-		cn := s.conf.Instances[i]
-		svc := s.clientFor(cn.Region, cn.AccessKeyID, cn.SecretAccessKey)
-		newNodes := node.New(s.ctx, cn, svc)
-		for ii := range newNodes {
-			newNode := newNodes[ii]
-
-			// set ddns client
-			if isDDNS {
-				newNode.DdnsClient = ddnsCli
+	for _, ci := range s.cfg.Instances {
+		key := ci.Region + "|" + ci.AccessKeyID
+		client, ok := clients[key]
+		if !ok {
+			var err error
+			if client, err = lightsail.NewClient(context.Background(), ci.Region, ci.AccessKeyID, ci.SecretAccessKey); err != nil {
+				return nil, fmt.Errorf("region %s: %w", ci.Region, err)
 			}
+			clients[key] = client
+		}
+		inst := lightsail.NewInstance(client, ci.Name, ci.Region)
 
-			// set notifier
-			if isNotify {
-				newNode.Notifier = notifier
+		families, err := ci.Families()
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range families {
+			n := node.New(s.ctx, inst, f, ci.DomainOf(f), ci.Port, opt)
+			s.client[n] = client
+			if err := n.Resolve(); err != nil {
+				n.Logger.Errorf("failed to resolve the instance address: %v", err)
 			}
-
-			// set connection timeout
-			if s.conf.Timeout > 0 {
-				newNode.Timeout = time.Second * time.Duration(s.conf.Timeout)
-			}
-
-			nodes = append(nodes, newNode)
+			nodes = append(nodes, n)
 		}
 	}
+	if len(nodes) == 0 {
+		return nil, errors.New("there is no instance to monitor")
+	}
+	return nodes, nil
+}
 
-	return nodes
+// newDDNS returns the configured DDNS provider.
+func newDDNS(p *config.Provider) (ddns.Provider, error) {
+	switch p.Provider {
+	case "cloudflare":
+		return cloudflare.New(p.Config)
+	case "google":
+		return google.New(p.Config)
+	}
+	return nil, fmt.Errorf("unknown provider %q", p.Provider)
+}
+
+// newNotifier returns the configured notification sender.
+func newNotifier(p *config.Provider) notify.Sender {
+	switch p.Provider {
+	case "pushplus":
+		return &pushplus.PushPlus{Token: p.Config["pushplus_token"]}
+	case "telegram":
+		return &telegram.Telegram{
+			APIHost: p.Config["telegram_apihost"],
+			ChatID:  p.Config["telegram_chatid"],
+			Token:   p.Config["telegram_token"],
+		}
+	}
+	return nil
 }

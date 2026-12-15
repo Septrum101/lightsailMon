@@ -5,12 +5,13 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/Septrum101/lightsailMon/internal/ipfamily"
 	"github.com/Septrum101/lightsailMon/internal/node"
 )
 
 func (s *Service) checkIpv4() bool {
 	start := time.Now()
-	resp, err := s.http4.R().Get("http://www.baidu.com/favicon.ico")
+	resp, err := s.http[ipfamily.IPv4].R().Get("http://www.baidu.com/favicon.ico")
 	if err != nil {
 		log.Error(err)
 		return false
@@ -26,7 +27,7 @@ func (s *Service) checkIpv4() bool {
 
 func (s *Service) checkIpv6() bool {
 	start := time.Now()
-	resp, err := s.http6.R().Get("http://www.baidu.com")
+	resp, err := s.http[ipfamily.IPv6].R().Get("http://www.baidu.com")
 	if err != nil {
 		log.Error(err)
 		return false
@@ -40,10 +41,12 @@ func (s *Service) checkIpv6() bool {
 	return true
 }
 
-func (s *Service) blockedNodes() []*node.Node {
+// blockedNodes probes every node and returns those that are unreachable.
+// Each node's DNS record is synced along the way, blocked or not.
+func (s *Service) blockedNodes(hasIPv6 bool) []*node.Node {
 	nodesChan := make(chan *node.Node)
 
-	// get block nodes
+	// Probe the nodes concurrently, as far as the worker pool allows.
 	for i := range s.nodes {
 		if !s.acquire() {
 			break
@@ -56,20 +59,20 @@ func (s *Service) blockedNodes() []*node.Node {
 				s.wg.Done()
 			}()
 
-			// check host ipv6 is availiable
-			if n.Network == "tcp6" && !s.hasIPv6 {
+			// Nothing can be said about a tcp6 node from a host without IPv6.
+			if n.Family == ipfamily.IPv6 && !hasIPv6 {
 				n.Logger.Error("Host's ipv6 network is not supported")
 				return
 			}
 
-			// self-heal: a node whose boot-time IP resolution failed is retried
+			// self-heal: a node whose boot-time resolution failed is retried
 			// each cycle so it can be probed and synced without a restart.
 			if err := n.Resolve(); err != nil {
 				n.Logger.Errorf("retry resolve instance IP: %v", err)
 			}
 
-			// sync DNS record if a drift is found; counted before launch so the
-			// cycle never leaves an untracked goroutine behind.
+			// Sync the DNS record alongside the probe; counted before launch so
+			// the cycle never leaves an untracked goroutine behind.
 			s.wg.Add(1)
 			go func() {
 				defer s.wg.Done()
@@ -79,23 +82,21 @@ func (s *Service) blockedNodes() []*node.Node {
 			}()
 
 			if n.IsBlocked() {
-				// add to blockNodes channel
 				nodesChan <- n
 			}
 		}(s.nodes[i])
 	}
 
-	// wait after all node is checked
+	// Close the channel once every node is done.
 	go func() {
 		s.wg.Wait()
 		close(nodesChan)
 	}()
 
-	// read blocked nodes from channel
-	var blockedNodes []*node.Node
+	var blocked []*node.Node
 	for n := range nodesChan {
-		blockedNodes = append(blockedNodes, n)
+		blocked = append(blocked, n)
 	}
 
-	return blockedNodes
+	return blocked
 }

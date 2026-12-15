@@ -55,6 +55,16 @@ func jitter(d time.Duration) time.Duration {
 	return half + time.Duration(rand.Int64N(int64(half)))
 }
 
+// Sleep waits for d unless ctx is done first; it reports whether d elapsed.
+// A nil ctx is waited on regardless.
+func Sleep(ctx context.Context, d time.Duration) bool {
+	if ctx == nil {
+		time.Sleep(d)
+		return true
+	}
+	return sleep(ctx, d)
+}
+
 // sleep waits for d unless ctx is done first; it reports whether d elapsed.
 func sleep(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {
