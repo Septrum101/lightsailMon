@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/robfig/cron/v3"
-
 	"github.com/Septrum101/lightsailMon/internal/config"
 	"github.com/Septrum101/lightsailMon/internal/httpclient"
 	"github.com/Septrum101/lightsailMon/internal/ipfamily"
@@ -38,8 +36,10 @@ type Service struct {
 	// client is behind every node: the one that allocates and releases the
 	// managed static IP when the node's IPv4 is rotated.
 	client map[*node.Node]staticIPClient
-	cron   *cron.Cron
 	wg     sync.WaitGroup
+	// sched counts the goroutine that runs the checks on the interval. It is
+	// kept apart from wg: renew waits for wg, from that very goroutine.
+	sched sync.WaitGroup
 	// http reaches the internet over one address family each, for the
 	// connectivity checks.
 	http   map[ipfamily.Family]*httpclient.Client
@@ -65,7 +65,6 @@ func New(cfg *config.Config) (*Service, error) {
 	s := &Service{
 		cfg:    cfg,
 		logger: logger,
-		cron:   cron.New(),
 		http:   map[ipfamily.Family]*httpclient.Client{},
 		worker: make(chan struct{}, cfg.Concurrent),
 		client: map[*node.Node]staticIPClient{},
@@ -122,18 +121,45 @@ func newLogger(cfg *config.Config) (*slog.Logger, error) {
 }
 
 // Start runs the first check right away, then one every Interval.
-func (s *Service) Start() error {
+func (s *Service) Start() {
 	s.Check()
 
-	// cron check
-	if _, err := s.cron.AddJob(fmt.Sprintf("@every %ds", s.cfg.Interval),
-		cron.NewChain(cron.SkipIfStillRunning(cron.DefaultLogger)).Then(cron.FuncJob(s.Check))); err != nil {
-		return fmt.Errorf("schedule the checks: %w", err)
-	}
+	s.sched.Add(1)
+	go func() {
+		defer s.sched.Done()
+		runEvery(s.ctx, time.Duration(s.cfg.Interval)*time.Second, s.Check)
+	}()
 
-	s.cron.Start()
 	s.logger.Info("started", "nodes", len(s.nodes), "interval", time.Duration(s.cfg.Interval)*time.Second)
-	return nil
+}
+
+// runEvery calls fn at every tick of the interval, until ctx is done.
+func runEvery(ctx context.Context, interval time.Duration, fn func()) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	runOnTicks(ctx, ticker.C, fn)
+}
+
+// runOnTicks calls fn at every tick it is given, until ctx is done. The
+// calls run one at a time, so a tick that comes up while fn still runs is
+// dropped rather than made up for: the schedule stays on its grid.
+func runOnTicks(ctx context.Context, ticks <-chan time.Time, fn func()) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticks:
+			if ctx.Err() != nil {
+				return
+			}
+			fn()
+			// The tick that came up during fn, if any, is not owed a run.
+			select {
+			case <-ticks:
+			default:
+			}
+		}
+	}
 }
 
 func (s *Service) Close() {
@@ -148,16 +174,11 @@ func (s *Service) Close() {
 
 	s.cancel()
 
-	entry := s.cron.Entries()
-	for i := range entry {
-		s.cron.Remove(entry[i].ID)
-	}
-	s.cron.Stop()
-
 	// wait for in-flight work to finish, bounded
 	done := make(chan struct{})
 	go func() {
 		s.wg.Wait()
+		s.sched.Wait()
 		close(done)
 	}()
 	select {

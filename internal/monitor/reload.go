@@ -21,9 +21,7 @@ func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
 	if err != nil {
 		return err
 	}
-	if err := current.Start(); err != nil {
-		return err
-	}
+	current.Start()
 
 	// mu guards current, which the reload replaces while Run may be about
 	// to close it.
@@ -43,11 +41,7 @@ func Run(cfg *config.Config, src *config.Source, stop <-chan os.Signal) error {
 		current = next
 		mu.Unlock()
 
-		if err := next.Start(); err != nil {
-			// The previous service is closed by now.
-			slog.Error("the reloaded service failed to start, monitoring is stopped", "err", err)
-			next.Close()
-		}
+		next.Start()
 	})
 	if err != nil {
 		// Monitoring goes on; only the reload is missing.

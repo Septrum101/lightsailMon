@@ -11,7 +11,7 @@ cmd/lightsailmon/   # entry point (flags, config load, signals)
 internal/
   config/           # config file: schema, loading, validation, version
   monitor/          # the checks: schedule, worker pool, rotations, hot reload
-    service.go      # Service, its lifecycle, the worker pool
+    service.go      # Service, its lifecycle, the schedule, the worker pool
     connectivity.go # whether this host can reach the internet over IPv4 / IPv6
     cycle.go        # probe every node, collect the blocked ones
     renew.go        # managed static IP lifecycle, rotations per instance
