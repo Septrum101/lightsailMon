@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
+	"github.com/Septrum101/lightsailMon/internal/httpclient"
 	"github.com/Septrum101/lightsailMon/internal/notify"
 )
 
@@ -64,7 +65,8 @@ func (t *Telegram) Send(ctx context.Context, title string, content string) error
 		),
 	}).Post(api)
 	if err != nil {
-		return err
+		// The error names the URL it failed on, and the URL carries the token.
+		return httpclient.WithoutURL(err)
 	}
 
 	rtn := decode(resp)

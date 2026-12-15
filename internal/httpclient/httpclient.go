@@ -4,11 +4,13 @@ package httpclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -52,8 +54,8 @@ func New(opt Options) *resty.Client {
 			if err == nil {
 				err = fmt.Errorf("status %d", resp.StatusCode())
 			}
-			// The host only, not the whole URL: a path can carry a secret,
-			// as a Telegram bot token does.
+			// The host only, and the error without its URL: a path can carry
+			// a secret, as a Telegram bot token does.
 			var host string
 			if u, err := url.Parse(req.URL); err == nil {
 				host = u.Host
@@ -61,8 +63,9 @@ func New(opt Options) *resty.Client {
 			slog.Debug("http request failed",
 				"method", req.Method, "host", host,
 				"attempt", req.Attempt, "attempts", opt.Retries+1,
-				"err", err)
-		})
+				"err", WithoutURL(err))
+		}).
+		SetLogger(restyLogger{})
 
 	if opt.Network != "" {
 		dialer := &net.Dialer{}
@@ -86,3 +89,54 @@ func ServerErrors(status int) bool {
 func AnyError(status int) bool {
 	return status > 299
 }
+
+// restyLogger takes the lines resty writes itself, one per failed attempt
+// among them. Resty's own logger writes them straight to stderr, whatever
+// the log level is, and with the whole request URL. They are detail, so they
+// go to the debug log, the URL cut down to its host.
+type restyLogger struct{}
+
+func (restyLogger) Errorf(format string, v ...any) { restyLog(format, v...) }
+func (restyLogger) Warnf(format string, v ...any)  { restyLog(format, v...) }
+func (restyLogger) Debugf(format string, v ...any) { restyLog(format, v...) }
+
+func restyLog(format string, v ...any) {
+	for i, arg := range v {
+		if err, ok := arg.(error); ok {
+			v[i] = WithoutURL(err)
+		}
+	}
+	slog.Default().Debug(fmt.Sprintf(format, v...))
+}
+
+// WithoutURL returns err with the URL of a failed request cut down to its
+// host, and left out when it does not even parse. net/http reports a failed
+// request with its whole URL, and a URL can carry a secret: a Telegram bot
+// token is in the path of its URL.
+func WithoutURL(err error) error {
+	e, ok := errors.AsType[*url.Error](err)
+	if !ok {
+		return err
+	}
+
+	cut := *e
+	if u, parseErr := url.Parse(e.URL); parseErr == nil {
+		cut.URL = u.Host
+	} else {
+		cut.URL = ""
+	}
+	// What the URL error prints is part of what err prints; only that part
+	// goes.
+	return &urlCut{msg: strings.Replace(err.Error(), e.Error(), cut.Error(), 1), from: err}
+}
+
+// urlCut is an error that prints without the request URL. errors.Is and
+// errors.As still see the error it was made from.
+type urlCut struct {
+	msg  string
+	from error
+}
+
+func (e *urlCut) Error() string { return e.msg }
+
+func (e *urlCut) Unwrap() error { return e.from }

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+
+	"github.com/Septrum101/lightsailMon/internal/httpclient"
 )
 
 // Google implements ddns.Provider for the Google Domains dynamic DNS API.
@@ -23,11 +25,11 @@ type Google struct {
 // apiTimeout bounds each Google Domains API request.
 const apiTimeout = 10 * time.Second
 
+// New returns a provider for the account the config belongs to.
 func New(c map[string]string) (*Google, error) {
-	client := resty.New().
+	client := httpclient.New(httpclient.Options{Timeout: apiTimeout}).
 		SetBasicAuth(c["googledomain_username"], c["googledomain_password"]).
-		SetBaseURL("https://domains.google.com").
-		SetTimeout(apiTimeout)
+		SetBaseURL("https://domains.google.com")
 	return &Google{client: client, last: map[string]string{}}, nil
 }
 

@@ -66,6 +66,30 @@ func TestSendReturnsErrorOnClientError(t *testing.T) {
 	}
 }
 
+// TestSendErrorLeavesTheTokenOut covers a send that fails on the way:
+// net/http reports it with the whole URL, and the URL carries the bot token.
+func TestSendErrorLeavesTheTokenOut(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	}))
+	defer srv.Close()
+	tg := useTestServer(t, srv)
+
+	err := tg.Send(context.Background(), "node(test)", "IP changed: 203.0.113.7")
+	if err == nil {
+		t.Fatal("expected the send to fail")
+	}
+	if strings.Contains(err.Error(), tg.Token) {
+		t.Fatalf("the error carries the token: %v", err)
+	}
+	if !strings.Contains(err.Error(), tg.APIHost) {
+		t.Errorf("the error does not name the API host: %v", err)
+	}
+}
+
 func TestSendHonoursRetryAfter(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
