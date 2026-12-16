@@ -106,14 +106,14 @@ func content(r *http.Request) string {
 	return params.Content
 }
 
-// captureLogs sends slog's default output, this package's lines among them,
-// to the buffer it returns.
+// captureLogs sends the debug log, this package's lines among them, to the
+// buffer it returns.
 func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()
 
 	var out bytes.Buffer
 	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	return &out
 }
@@ -182,15 +182,18 @@ func TestSyncRejectsEmptyIP(t *testing.T) {
 }
 
 // TestSyncLogsItsOutcome covers the line a sync leaves. Every outcome used to
-// pass in silence, where the Google provider logs its success.
+// pass in silence, where the Google provider logs its success. A write is
+// news and is info; a record that needed nothing comes every cycle and is
+// debug.
 func TestSyncLogsItsOutcome(t *testing.T) {
 	cases := map[string]struct {
 		current string   // the content of the record before the sync; "" for none
+		level   string   // the level the line is expected at
 		want    []string // what the log is expected to say
 	}{
-		"unchanged": {"203.0.113.7", []string{"DNS record is up to date"}},
-		"updated":   {"192.0.2.1", []string{"DNS record updated", "from=192.0.2.1"}},
-		"created":   {"", []string{"DNS record created"}},
+		"unchanged": {"203.0.113.7", "DEBUG", []string{"DNS record is up to date"}},
+		"updated":   {"192.0.2.1", "INFO", []string{"DNS record updated", "from=192.0.2.1"}},
+		"created":   {"", "INFO", []string{"DNS record created"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -207,7 +210,7 @@ func TestSyncLogsItsOutcome(t *testing.T) {
 			if got := strings.Count(logged, "msg="); got != 1 {
 				t.Errorf("the sync left %d lines, want one:\n%s", got, logged)
 			}
-			want := append(c.want, "domain=sub.yourdomain.com", "ip=203.0.113.7")
+			want := append(c.want, "level="+c.level, "domain=sub.yourdomain.com", "ip=203.0.113.7")
 			for _, w := range want {
 				if !strings.Contains(logged, w) {
 					t.Errorf("the log has no %q:\n%s", w, logged)

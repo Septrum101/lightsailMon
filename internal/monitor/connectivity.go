@@ -29,6 +29,6 @@ func (s *Service) hostOnline(f ipfamily.Family) bool {
 		s.logger.Error("connectivity check failed", "network", f, "url", gateURL, "status", resp.StatusCode)
 		return false
 	}
-	s.logger.Info("host can reach the internet", "network", f, "ms", time.Since(start).Milliseconds())
+	s.logger.Debug("host can reach the internet", "network", f, "ms", time.Since(start).Milliseconds())
 	return true
 }

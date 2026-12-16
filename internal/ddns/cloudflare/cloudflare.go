@@ -44,7 +44,8 @@ func New(c map[string]string) (*Cloudflare, error) {
 
 // Sync makes the name's record of the type resolve to ip. An existing record
 // is updated and a missing one created; nothing is written when a record
-// already has that content. Each outcome is logged.
+// already has that content. Each outcome is logged: a write at info, a record
+// that already resolves to the address at debug.
 func (cf *Cloudflare) Sync(ctx context.Context, recordType, name, ip string) error {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
@@ -82,7 +83,7 @@ func (cf *Cloudflare) Sync(ctx context.Context, recordType, name, ip string) err
 	for i := range records {
 		if records[i].Content == ip {
 			// The record already resolves to this address.
-			slog.Info("DNS record is up to date", "domain", name, "ip", ip)
+			slog.Debug("DNS record is up to date", "domain", name, "ip", ip)
 			return nil
 		}
 
